@@ -40,11 +40,12 @@ async function auth(i){const c={email:$('#em').value,password:$('#pw').value};
 
 async function load(){
  const now=Date.now();S.today=ds(now);S.d3=ds(now-3*864e5);S.d7=ds(now-7*864e5);
- const[u,e,s,a,c]=await Promise.all([sb.auth.getUser(),sb.from('exercises').select('*').order('name'),
+ const[u,e,s,a,c,dr]=await Promise.all([sb.auth.getUser(),sb.from('exercises').select('*').order('name'),
   sb.from('sets').select('exercise_id,set_no,weight,reps,workout_id,workouts(day)').order('set_no').limit(2000),
-  sb.from('activities').select('*').gte('day',S.d7),sb.from('checkins').select('*').eq('day',S.today).maybeSingle()]);
- S.err=[e,s,a,c].map(x=>x.error?.message).filter(Boolean).join(' | ');
- S.uid=u.data.user.id;S.ex=e.data||[];S.sets=s.data||[];S.acts=a.data||[];if(c.data)S.chk=c.data;render()}
+  sb.from('activities').select('*').gte('day',S.d7),sb.from('checkins').select('*').eq('day',S.today).maybeSingle(),sb.from('drafts').select('*').maybeSingle()]);
+ S.err=[e,s,a,c,dr].map(x=>x.error?.message).filter(Boolean).join(' | ');
+ S.uid=u.data.user.id;S.ex=e.data||[];S.sets=s.data||[];S.acts=a.data||[];if(c.data)S.chk=c.data;
+ if(!S.dl&&dr.data){S.plan=dr.data.plan||[];S.note=dr.data.note||'';S.live=dr.data.live||{wid:null,done:{}};if(S.live.wid)S.tab='aktiv'}S.dl=1;render()}
 
 // letzte Einheiten einer Übung (neueste zuerst)
 function sess(id){const m={};S.sets.filter(x=>x.exercise_id==id).forEach(x=>(m[x.workout_id]??={day:x.workouts.day,s:[]}).s.push(x));
@@ -84,30 +85,30 @@ async function ai(){
  const{data,error}=await sb.functions.invoke('plan',{body:{soreness:so,energy:en,minutes:+$('#tm').value||60,days_per_week:5,load:loadInfo(),
   activities:S.acts,last,exercises:S.ex.map(x=>({id:x.id,name:x.name,muscle:x.muscle}))}});
  if(error||!data?.plan){msg.textContent='Fehler: '+(error?.message||data?.error||'keine Antwort');return}
- S.plan=data.plan.filter(p=>S.ex.some(x=>x.id==p.id));S.note=data.note||'';S.tab='aktiv';render()}
+ S.plan=data.plan.filter(p=>S.ex.some(x=>x.id==p.id));S.note=data.note||'';S.tab='plan';persist();render()}
 
-function training(){
- const add=`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${S.ex.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>`;
- return (S.note?`<p class=n>${S.note}</p>`:'')+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id),g=sug(x);
-  return `<div class=card>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<b>${x.name}</b> <small>${x.muscle} · ${x.rep_min}–${x.rep_max} Wdh</small><p>${g.t}</p>
-  ${[...Array(p.sets||3)].map((_,j)=>`<div class=r><span>${j+1}</span><input id="w${i}_${j}" type=number step=.5 inputmode=decimal value="${g.w}" placeholder="kg"><input id="r${i}_${j}" type=number inputmode=numeric placeholder="${x.rep_max}"></div>`).join('')}</div>`}).join('')
-  +add+`<button onclick="save()">Training speichern</button>`}
-function addEx(id){if(id){S.plan.push({id,sets:3});render()}}
+function persist(){if(!S.uid)return;sb.from('drafts').upsert({user_id:S.uid,plan:S.plan,note:S.note,live:S.live,updated_at:new Date().toISOString()}).then(r=>{if(r.error&&!S.pe){S.pe=1;alert('Plan konnte nicht gespeichert werden: '+r.error.message)}})}
+const addSel=()=>`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${S.ex.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>`;
+// Reiter Plan: Plan ansehen und anpassen (wird automatisch gespeichert)
+function planTab(){const run=S.live.wid;
+ if(!S.plan.length)return `<p class=n>Noch kein Plan. Lass dir unter „Heute“ einen vorschlagen oder füge Übungen hinzu.</p>`+addSel();
+ return (S.note?`<p class=n>${S.note}</p>`:'')+(run?'<p class=n>Training läuft, Übungen und Satzzahl sind gesperrt.</p>':'')+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id),g=sug(x);
+  return `<div class=card>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<b>${x.name}</b> <small>${x.muscle}, ${x.rep_min}–${x.rep_max} Wdh</small><p>${g.t}</p>`
+  +(run?'':`<label>Sätze<select onchange="setN(${i},this.value)">${o([1,2,3,4,5],p.sets||3)}</select></label><button class=g onclick="rm(${i})">Entfernen</button>`)+`</div>`}).join('')
+  +addSel()+`<p class=n>Der Plan wird automatisch gespeichert.</p><button onclick="S.tab='aktiv';render()">${run?'Zum laufenden Training':'Training starten'}</button>`}
+function addEx(id){if(id){S.plan.push({id,sets:3});persist();render()}}
+function setN(i,v){if(S.live.wid)return;S.plan[i].sets=+v;persist()}
+function rm(i){if(S.live.wid)return;S.plan.splice(i,1);persist();render()}
+function val(k){(S.live.vals??={})[k]={w:+$('#w'+k).value||0,r:+$('#r'+k).value||0};persist()}
 
-async function save(){const rows=[];
- S.plan.forEach((p,i)=>{for(let j=0;j<(p.sets||3);j++){const r=+$(`#r${i}_${j}`).value;if(r>0)rows.push({exercise_id:p.id,set_no:j+1,weight:+$(`#w${i}_${j}`).value||0,reps:r})}});
- if(!rows.length)return alert('Noch keine Wiederholungen eingetragen.');
- const{data:w}=await sb.from('workouts').insert({user_id:S.uid,day:S.today}).select().single();
- await sb.from('sets').insert(rows.map(r=>({...r,user_id:S.uid,workout_id:w.id})));
- S.plan=[];S.note='';S.tab='verlauf';load()}
 
 const REST=90,mm=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'),nSets=()=>S.plan.reduce((a,p)=>a+(p.sets||3),0);
 function aktiv(){const L=S.live;
- const add=`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${S.ex.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>`;
- if(!S.plan.length)return `<p class=n>Noch kein Plan. Lass dir unter „Heute“ einen vorschlagen oder füge Übungen hinzu.</p>`+add;
+ const add=addSel();
+ if(!S.plan.length)return `<p class=n>Noch kein Plan. Erstelle oder öffne zuerst einen Plan im Reiter „Plan“.</p>`+add;
  return `<h2 id=cnt>${Object.keys(L.done).length} von ${nSets()} Sätzen</h2><p class=n id=el></p><p id=rest></p>`+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id),g=sug(x);
   return `<div class=card>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<b>${x.name}</b> <small>${x.rep_min}–${x.rep_max} Wdh</small><p>${g.t}</p>`
-  +[...Array(p.sets||3)].map((_,j)=>{const k=i+'_'+j,v=L.vals?.[k]||{};return `<div class="r2 ${L.done[k]?'done':''}" id="row${k}"><span>${j+1}</span><input id="w${k}" type=number step=.5 inputmode=decimal value="${v.w??g.w}"><input id="r${k}" type=number inputmode=numeric value="${v.r??x.rep_max}"><button class=ck onclick="tick(${i},${j})">✓</button></div>`}).join('')+`</div>`}).join('')
+  +[...Array(p.sets||3)].map((_,j)=>{const k=i+'_'+j,v=L.vals?.[k]||{};return `<div class="r2 ${L.done[k]?'done':''}" id="row${k}"><span>${j+1}</span><input id="w${k}" onchange="val('${k}')" type=number step=.5 inputmode=decimal value="${v.w??g.w}"><input id="r${k}" onchange="val('${k}')" type=number inputmode=numeric value="${v.r??x.rep_max}"><button class=ck onclick="tick(${i},${j})">✓</button></div>`}).join('')+`</div>`}).join('')
   +add+`<button onclick="finish()">Training beenden</button>`}
 // Satz abhaken = sofort speichern (nochmal tippen = zurücknehmen)
 async function tick(i,j){const k=i+'_'+j,L=S.live,p=S.plan[i],x=S.ex.find(e=>e.id==p.id),row=$('#row'+k);
@@ -117,15 +118,15 @@ async function tick(i,j){const k=i+'_'+j,L=S.live,p=S.plan[i],x=S.ex.find(e=>e.i
   const{data,error}=await sb.from('sets').insert({user_id:S.uid,workout_id:L.wid,exercise_id:p.id,set_no:j+1,weight:w,reps:r}).select('id').single();
   if(error)return alert(error.message);
   L.done[k]=data.id;(L.vals??={})[k]={w,r};row.classList.add('done');S.rest=Date.now()+REST*1e3}
- $('#cnt').textContent=`${Object.keys(L.done).length} von ${nSets()} Sätzen`}
+ persist();$('#cnt').textContent=`${Object.keys(L.done).length} von ${nSets()} Sätzen`}
 async function finish(){const L=S.live;if(L.wid&&!Object.keys(L.done).length)await sb.from('workouts').delete().eq('id',L.wid);
- S.plan=[];S.note='';S.rest=0;S.live={wid:null,done:{}};S.tab='verlauf';load()}
+ S.plan=[];S.note='';S.rest=0;S.live={wid:null,done:{}};await sb.from('drafts').delete().eq('user_id',S.uid);S.tab='verlauf';load()}
 setInterval(()=>{const r=$('#rest'),e=$('#el');if(e&&S.live.start)e.textContent='Dauer '+mm((Date.now()-S.live.start)/1e3);
  if(r){const t=Math.ceil((S.rest-Date.now())/1e3);r.textContent=!S.rest?'':t>0?'Pause '+mm(t):'Pause vorbei, weiter geht’s'}},1000);
 function verlauf(){const h=S.ex.map(x=>({x,s:sess(x.id).slice(0,3)})).filter(o=>o.s.length);
  return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):`<p class=n>Keine Trainings gefunden (Übungen: ${S.ex.length}, Sätze: ${S.sets.length}).</p>`}
 
-function render(){const T={heute,aktiv,training,verlauf};
+function render(){const T={heute,plan:planTab,aktiv,verlauf};
  $('#app').innerHTML=`<nav>${Object.keys(T).map(k=>`<button class="${S.tab==k?'on':''}" onclick="S.tab='${k}';render()">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}<button class=g onclick="sb.auth.signOut().then(boot)" title="Abmelden">⎋</button></nav>${S.err?`<p style="color:var(--hot)">Fehler: ${S.err}</p>`:''}${T[S.tab]()}`}
 boot();
 </script></body></html>
