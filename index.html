@@ -18,9 +18,11 @@ label{display:flex;justify-content:space-between;align-items:center;gap:12px}lab
 .card b{font:700 21px 'Barlow Condensed'}.card p,small,.n{color:var(--mut);margin:4px 0}.r{display:grid;grid-template-columns:24px 1fr 1fr;gap:8px;align-items:center}
 .c{display:inline-block;padding:4px 10px;border-radius:99px;margin:3px 3px 3px 0;font-weight:600;color:#fff}.a{background:var(--ok)}.b{background:var(--mid)}.d{background:var(--hot)}
 </style></head><body><div id="app"></div>
+<script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
-const SB_URL='https://zneqyxmqkkgvldcfvtzj.supabase.co', SB_KEY='sb_publishable_7lGvzb2Dk5lIfd4XRVhtJw_HJ7YYCSF';
+const{SB_URL,SB_KEY}=window.CONFIG||{};
+if(!SB_URL||SB_URL.startsWith('DEINE')){document.body.innerHTML='<p>config.js fehlt oder ist nicht ausgefüllt.</p>';throw new Error('config')}
 const sb=supabase.createClient(SB_URL,SB_KEY);
 const $=s=>document.querySelector(s),f=n=>String(n).replace('.',','),ds=t=>new Date(t).toLocaleDateString('sv');
 const G=['Brust','Rücken','Schultern','Bizeps','Trizeps','Beine','Rumpf'];
@@ -50,13 +52,17 @@ function sug(x){const l=sess(x.id)[0];if(!l)return{w:'',t:'Noch keine Daten – 
  const w=Math.max(...l.s.map(y=>+y.weight||0)),up=l.s.every(y=>y.reps>=x.rep_max),nw=up?w+ +x.step:w,kg=v=>v?f(v)+' kg':'Körpergewicht';
  return{w:nw,t:`Letztes Mal: ${l.s.map(y=>y.reps).join('/')} Wdh @ ${kg(w)} → ${up&&x.step>0?'heute '+kg(nw):'halten, Ziel '+x.rep_max+' Wdh'}`}}
 // Belastung der letzten 3 Tage pro Muskelgruppe (Sätze + Aktivitäten)
-function load3(){const L=Object.fromEntries(G.map(g=>[g,0])),m=Object.fromEntries(S.ex.map(e=>[e.id,e.muscle]));
- S.sets.filter(x=>x.workouts.day>=S.d3).forEach(x=>L[m[x.exercise_id]]++);
- S.acts.filter(a=>a.day>=S.d3).forEach(a=>Object.entries(ACT[a.type]||{}).forEach(([g,k])=>L[g]+=Math.round(a.intensity*k/2)));return L}
+const IND={Rücken:{Bizeps:.5},Brust:{Trizeps:.5,Schultern:.3},Schultern:{Trizeps:.5}},SMALL=['Bizeps','Trizeps','Schultern','Rumpf'];
+const ago=d=>{const n=Math.round((new Date(S.today)-new Date(d))/864e5);return n<=0?'heute':n==1?'gestern':'vor '+n+' Tagen'};
+function loadInfo(){const L=Object.fromEntries(G.map(g=>[g,{v:0,last:''}])),m=Object.fromEntries(S.ex.map(e=>[e.id,e.muscle]));
+ const add=(g,k,d)=>{if(!L[g])return;if(d>=S.d3)L[g].v+=k;if(k>=.5&&d>L[g].last)L[g].last=d};
+ S.sets.forEach(x=>{const g=m[x.exercise_id],d=x.workouts.day;add(g,1,d);Object.entries(IND[g]||{}).forEach(([h,k])=>add(h,k,d))});
+ S.acts.forEach(a=>Object.entries(ACT[a.type]||{}).forEach(([g,k])=>add(g,Math.round(a.intensity*k/2),a.day)));
+ return Object.fromEntries(G.map(g=>{const v=L[g].v,sm=SMALL.includes(g);return[g,{stufe:v<(sm?3:5)?'frisch':v<(sm?6:10)?'mittel':'hoch',sätze:Math.round(v*10)/10,zuletzt:L[g].last?ago(L[g].last):'nie'}]}))}
 const o=(l,v)=>l.map(x=>`<option ${x==v?'selected':''}>${x}</option>`).join('');
 
-function heute(){const L=load3(),sk=S.chk.soreness||{};
- return `<h2>Belastung der letzten 3 Tage</h2>${G.map(g=>{const v=L[g];return `<span class="c ${v<5?'a':v<10?'b':'d'}">${g}: ${v<5?'frisch':v<10?'mittel':'hoch'}</span>`}).join('')}
+function heute(){const L=loadInfo(),sk=S.chk.soreness||{};
+ return `<h2>Belastung der letzten 3 Tage</h2>${G.map(g=>{const i=L[g];return `<span class="c ${i.stufe=='frisch'?'a':i.stufe=='mittel'?'b':'d'}">${g}: ${i.stufe}${i.zuletzt=='nie'?'':', '+i.zuletzt}</span>`}).join('')}
  <h2>Muskelkater <small>0 keiner – 3 stark</small></h2>${G.map(g=>`<label>${g}<select id="sk_${g}">${o([0,1,2,3],sk[g]||0)}</select></label>`).join('')}
  <label>Energie<select id=en>${o(['gut','mittel','schlecht'],S.chk.energy)}</select></label>
  <label>Zeit (Min)<input id=tm type=number value=60></label>
@@ -73,7 +79,7 @@ async function ai(){
  S.chk={soreness:so,energy:en};msg.textContent='KI plant …';
  await sb.from('checkins').upsert({user_id:S.uid,day:S.today,soreness:so,energy:en});
  const last=S.ex.map(x=>{const l=sess(x.id)[0];return l&&{id:x.id,day:l.day,reps:l.s.map(y=>y.reps),kg:Math.max(...l.s.map(y=>+y.weight||0))}}).filter(Boolean);
- const{data,error}=await sb.functions.invoke('plan',{body:{soreness:so,energy:en,minutes:+$('#tm').value||60,days_per_week:5,load:load3(),
+ const{data,error}=await sb.functions.invoke('plan',{body:{soreness:so,energy:en,minutes:+$('#tm').value||60,days_per_week:5,load:loadInfo(),
   activities:S.acts,last,exercises:S.ex.map(x=>({id:x.id,name:x.name,muscle:x.muscle}))}});
  if(error||!data?.plan){msg.textContent='Fehler: '+(error?.message||data?.error||'keine Antwort');return}
  S.plan=data.plan.filter(p=>S.ex.some(x=>x.id==p.id));S.note=data.note||'';S.tab='training';render()}
@@ -94,7 +100,7 @@ async function save(){const rows=[];
  S.plan=[];S.note='';S.tab='verlauf';load()}
 
 function verlauf(){const h=S.ex.map(x=>({x,s:sess(x.id).slice(0,3)})).filter(o=>o.s.length);
- return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):'<p class=n>Keine Trainings gefunden (Übungen: ${S.ex.length}, Sätze: ${S.sets.length}).</p>'}
+ return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):`<p class=n>Keine Trainings gefunden (Übungen: ${S.ex.length}, Sätze: ${S.sets.length}).</p>`}
 
 function render(){const T={heute,training,verlauf};
  $('#app').innerHTML=`<nav>${Object.keys(T).map(k=>`<button class="${S.tab==k?'on':''}" onclick="S.tab='${k}';render()">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}<button class=g onclick="sb.auth.signOut().then(boot)" title="Abmelden">⎋</button></nav>${S.err?`<p style="color:var(--hot)">Fehler: ${S.err}</p>`:''}${T[S.tab]()}`}
