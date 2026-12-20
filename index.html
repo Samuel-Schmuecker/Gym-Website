@@ -39,6 +39,7 @@ async function load(){
  const[u,e,s,a,c]=await Promise.all([sb.auth.getUser(),sb.from('exercises').select('*').order('name'),
   sb.from('sets').select('exercise_id,set_no,weight,reps,workout_id,workouts(day)').order('set_no').limit(2000),
   sb.from('activities').select('*').gte('day',S.d7),sb.from('checkins').select('*').eq('day',S.today).maybeSingle()]);
+ S.err=[e,s,a,c].map(x=>x.error?.message).filter(Boolean).join(' | ');
  S.uid=u.data.user.id;S.ex=e.data||[];S.sets=s.data||[];S.acts=a.data||[];if(c.data)S.chk=c.data;render()}
 
 // letzte Einheiten einer Übung (neueste zuerst)
@@ -93,9 +94,9 @@ async function save(){const rows=[];
  S.plan=[];S.note='';S.tab='verlauf';load()}
 
 function verlauf(){const h=S.ex.map(x=>({x,s:sess(x.id).slice(0,3)})).filter(o=>o.s.length);
- return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):'<p class=n>Noch keine Trainings gespeichert.</p>'}
+ return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):'<p class=n>Keine Trainings gefunden (Übungen: ${S.ex.length}, Sätze: ${S.sets.length}).</p>'}
 
 function render(){const T={heute,training,verlauf};
- $('#app').innerHTML=`<nav>${Object.keys(T).map(k=>`<button class="${S.tab==k?'on':''}" onclick="S.tab='${k}';render()">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}<button class=g onclick="sb.auth.signOut().then(boot)" title="Abmelden">⎋</button></nav>${T[S.tab]()}`}
+ $('#app').innerHTML=`<nav>${Object.keys(T).map(k=>`<button class="${S.tab==k?'on':''}" onclick="S.tab='${k}';render()">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}<button class=g onclick="sb.auth.signOut().then(boot)" title="Abmelden">⎋</button></nav>${S.err?`<p style="color:var(--hot)">Fehler: ${S.err}</p>`:''}${T[S.tab]()}`}
 boot();
 </script></body></html>
