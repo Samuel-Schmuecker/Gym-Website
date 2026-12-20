@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Gym Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e9edf1;--ink:#14202b;--mut:#5d6b78;--card:#fff;--ac:#2457d6;--ok:#2f8f5b;--mid:#d9822b;--hot:#c0392b}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1720;--ink:#e8eef4;--mut:#93a3b3;--card:#18232f;--ac:#6d93ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,sans-serif;padding:12px 14px 80px;max-width:520px;margin:auto}
+h1,h2{font-family:'Barlow Condensed',sans-serif;font-weight:700;margin:18px 0 8px}h1{font-size:34px}h2{font-size:22px}
+nav{display:flex;gap:6px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+button{font:600 16px Barlow;background:var(--ac);color:#fff;border:0;border-radius:8px;padding:11px 14px;margin:6px 0;cursor:pointer}
+nav button{flex:1;background:var(--card);color:var(--ink)}nav button.on{background:var(--ac);color:#fff}button.g{background:var(--card);color:var(--ink)}
+input,select{font:16px Barlow;padding:10px;border:1px solid var(--mut);border-radius:8px;background:var(--card);color:var(--ink);width:100%;margin:4px 0}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px}label select,label input{width:110px}
+.card{background:var(--card);border-radius:10px;padding:12px;margin:10px 0}.card img{width:100%;max-height:170px;object-fit:contain;background:#fff;border-radius:6px}
+.card b{font:700 21px 'Barlow Condensed'}.card p,small,.n{color:var(--mut);margin:4px 0}.r{display:grid;grid-template-columns:24px 1fr 1fr;gap:8px;align-items:center}
+.c{display:inline-block;padding:4px 10px;border-radius:99px;margin:3px 3px 3px 0;font-weight:600;color:#fff}.a{background:var(--ok)}.b{background:var(--mid)}.d{background:var(--hot)}
+</style></head><body><div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const SB_URL='https://zneqyxmqkkgvldcfvtzj.supabase.co', SB_KEY='sb_publishable_7lGvzb2Dk5lIfd4XRVhtJw_HJ7YYCSF';
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const $=s=>document.querySelector(s),f=n=>String(n).replace('.',','),ds=t=>new Date(t).toLocaleDateString('sv');
+const G=['Brust','Rücken','Schultern','Bizeps','Trizeps','Beine','Rumpf'];
+const ACT={Ski:{Beine:3,Rumpf:1},Bouldern:{Rücken:2,Bizeps:2,Schultern:1},Laufen:{Beine:2},Sonstiges:{}};
+let S={tab:'heute',ex:[],sets:[],acts:[],chk:{soreness:{},energy:'mittel'},plan:[],note:''};
+
+async function boot(){const{data:{session}}=await sb.auth.getSession();session?load():login()}
+function login(m=''){$('#app').innerHTML=`<h1>Gym Tracker</h1><p class=n>${m}</p><input id=em type=email placeholder="E-Mail"><input id=pw type=password placeholder="Passwort"><button onclick="auth(1)">Anmelden</button> <button class=g onclick="auth(0)">Registrieren</button>`}
+async function auth(i){const c={email:$('#em').value,password:$('#pw').value};
+ let r=i?await sb.auth.signInWithPassword(c):await sb.auth.signUp(c);
+ if(!i&&!r.error)r=await sb.auth.signInWithPassword(c);
+ r.error?login(r.error.message):load()}
+
+async function load(){
+ const now=Date.now();S.today=ds(now);S.d3=ds(now-3*864e5);S.d7=ds(now-7*864e5);
+ const[u,e,s,a,c]=await Promise.all([sb.auth.getUser(),sb.from('exercises').select('*').order('name'),
+  sb.from('sets').select('exercise_id,set_no,weight,reps,workout_id,workouts(day)').order('set_no').limit(2000),
+  sb.from('activities').select('*').gte('day',S.d7),sb.from('checkins').select('*').eq('day',S.today).maybeSingle()]);
+ S.uid=u.data.user.id;S.ex=e.data||[];S.sets=s.data||[];S.acts=a.data||[];if(c.data)S.chk=c.data;render()}
+
+// letzte Einheiten einer Übung (neueste zuerst)
+function sess(id){const m={};S.sets.filter(x=>x.exercise_id==id).forEach(x=>(m[x.workout_id]??={day:x.workouts.day,s:[]}).s.push(x));
+ return Object.values(m).sort((a,b)=>b.day.localeCompare(a.day))}
+// Progression: alle Sätze am oberen Ende → mehr Gewicht
+function sug(x){const l=sess(x.id)[0];if(!l)return{w:'',t:'Noch keine Daten – starte leicht.'};
+ const w=Math.max(...l.s.map(y=>+y.weight||0)),up=l.s.every(y=>y.reps>=x.rep_max),nw=up?w+ +x.step:w,kg=v=>v?f(v)+' kg':'Körpergewicht';
+ return{w:nw,t:`Letztes Mal: ${l.s.map(y=>y.reps).join('/')} Wdh @ ${kg(w)} → ${up&&x.step>0?'heute '+kg(nw):'halten, Ziel '+x.rep_max+' Wdh'}`}}
+// Belastung der letzten 3 Tage pro Muskelgruppe (Sätze + Aktivitäten)
+function load3(){const L=Object.fromEntries(G.map(g=>[g,0])),m=Object.fromEntries(S.ex.map(e=>[e.id,e.muscle]));
+ S.sets.filter(x=>x.workouts.day>=S.d3).forEach(x=>L[m[x.exercise_id]]++);
+ S.acts.filter(a=>a.day>=S.d3).forEach(a=>Object.entries(ACT[a.type]||{}).forEach(([g,k])=>L[g]+=Math.round(a.intensity*k/2)));return L}
+const o=(l,v)=>l.map(x=>`<option ${x==v?'selected':''}>${x}</option>`).join('');
+
+function heute(){const L=load3(),sk=S.chk.soreness||{};
+ return `<h2>Belastung der letzten 3 Tage</h2>${G.map(g=>{const v=L[g];return `<span class="c ${v<5?'a':v<10?'b':'d'}">${g}: ${v<5?'frisch':v<10?'mittel':'hoch'}</span>`}).join('')}
+ <h2>Muskelkater <small>0 keiner – 3 stark</small></h2>${G.map(g=>`<label>${g}<select id="sk_${g}">${o([0,1,2,3],sk[g]||0)}</select></label>`).join('')}
+ <label>Energie<select id=en>${o(['gut','mittel','schlecht'],S.chk.energy)}</select></label>
+ <label>Zeit (Min)<input id=tm type=number value=60></label>
+ <button onclick="ai()">Plan für heute vorschlagen</button><p id=msg class=n></p>
+ <h2>Aktivität eintragen</h2><label>Art<select id=at>${o(Object.keys(ACT))}</select></label>
+ <label>Dauer (Min)<input id=am type=number placeholder="optional"></label><label>Anstrengung 1–10<input id=ai type=number min=1 max=10 value=6></label>
+ <button class=g onclick="addAct()">Aktivität speichern</button>
+ ${S.acts.map(a=>`<p class=n>${a.day.slice(8)}.${a.day.slice(5,7)}. ${a.type}, Anstrengung ${a.intensity}</p>`).join('')}`}
+
+async function addAct(){await sb.from('activities').insert({user_id:S.uid,day:S.today,type:$('#at').value,minutes:+$('#am').value||null,intensity:+$('#ai').value||5});load()}
+
+async function ai(){
+ const so=Object.fromEntries(G.map(g=>[g,+$('#sk_'+g).value])),en=$('#en').value,msg=$('#msg');
+ S.chk={soreness:so,energy:en};msg.textContent='KI plant …';
+ await sb.from('checkins').upsert({user_id:S.uid,day:S.today,soreness:so,energy:en});
+ const last=S.ex.map(x=>{const l=sess(x.id)[0];return l&&{id:x.id,day:l.day,reps:l.s.map(y=>y.reps),kg:Math.max(...l.s.map(y=>+y.weight||0))}}).filter(Boolean);
+ const{data,error}=await sb.functions.invoke('plan',{body:{soreness:so,energy:en,minutes:+$('#tm').value||60,days_per_week:5,load:load3(),
+  activities:S.acts,last,exercises:S.ex.map(x=>({id:x.id,name:x.name,muscle:x.muscle}))}});
+ if(error||!data?.plan){msg.textContent='Fehler: '+(error?.message||data?.error||'keine Antwort');return}
+ S.plan=data.plan.filter(p=>S.ex.some(x=>x.id==p.id));S.note=data.note||'';S.tab='training';render()}
+
+function training(){
+ const add=`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${S.ex.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>`;
+ return (S.note?`<p class=n>${S.note}</p>`:'')+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id),g=sug(x);
+  return `<div class=card>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<b>${x.name}</b> <small>${x.muscle} · ${x.rep_min}–${x.rep_max} Wdh</small><p>${g.t}</p>
+  ${[...Array(p.sets||3)].map((_,j)=>`<div class=r><span>${j+1}</span><input id="w${i}_${j}" type=number step=.5 inputmode=decimal value="${g.w}" placeholder="kg"><input id="r${i}_${j}" type=number inputmode=numeric placeholder="${x.rep_max}"></div>`).join('')}</div>`}).join('')
+  +add+`<button onclick="save()">Training speichern</button>`}
+function addEx(id){if(id){S.plan.push({id,sets:3});render()}}
+
+async function save(){const rows=[];
+ S.plan.forEach((p,i)=>{for(let j=0;j<(p.sets||3);j++){const r=+$(`#r${i}_${j}`).value;if(r>0)rows.push({exercise_id:p.id,set_no:j+1,weight:+$(`#w${i}_${j}`).value||0,reps:r})}});
+ if(!rows.length)return alert('Noch keine Wiederholungen eingetragen.');
+ const{data:w}=await sb.from('workouts').insert({user_id:S.uid,day:S.today}).select().single();
+ await sb.from('sets').insert(rows.map(r=>({...r,user_id:S.uid,workout_id:w.id})));
+ S.plan=[];S.note='';S.tab='verlauf';load()}
+
+function verlauf(){const h=S.ex.map(x=>({x,s:sess(x.id).slice(0,3)})).filter(o=>o.s.length);
+ return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):'<p class=n>Noch keine Trainings gespeichert.</p>'}
+
+function render(){const T={heute,training,verlauf};
+ $('#app').innerHTML=`<nav>${Object.keys(T).map(k=>`<button class="${S.tab==k?'on':''}" onclick="S.tab='${k}';render()">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}<button class=g onclick="sb.auth.signOut().then(boot)" title="Abmelden">⎋</button></nav>${T[S.tab]()}`}
+boot();
+</script></body></html>
