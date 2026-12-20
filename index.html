@@ -17,6 +17,8 @@ label{display:flex;justify-content:space-between;align-items:center;gap:12px}lab
 .card{background:var(--card);border-radius:10px;padding:12px;margin:10px 0}.card img{width:100%;max-height:170px;object-fit:contain;background:#fff;border-radius:6px}
 .card b{font:700 21px 'Barlow Condensed'}.card p,small,.n{color:var(--mut);margin:4px 0}.r{display:grid;grid-template-columns:24px 1fr 1fr;gap:8px;align-items:center}
 .c{display:inline-block;padding:4px 10px;border-radius:99px;margin:3px 3px 3px 0;font-weight:600;color:#fff}.a{background:var(--ok)}.b{background:var(--mid)}.d{background:var(--hot)}
+.r2{display:grid;grid-template-columns:24px 1fr 1fr 52px;gap:8px;align-items:center;margin:4px 0}.r2.done{opacity:.55}.ck{margin:0;padding:10px 0;background:var(--card);color:var(--ink);border:1px solid var(--mut)}.done .ck{background:var(--ok);color:#fff;border-color:var(--ok)}
+nav button{padding:11px 4px}#rest{font-weight:600;color:var(--ac);margin:4px 0}
 </style></head><body><div id="app"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -27,7 +29,7 @@ const sb=supabase.createClient(SB_URL,SB_KEY);
 const $=s=>document.querySelector(s),f=n=>String(n).replace('.',','),ds=t=>new Date(t).toLocaleDateString('sv');
 const G=['Brust','Rücken','Schultern','Bizeps','Trizeps','Beine','Rumpf'];
 const ACT={Ski:{Beine:3,Rumpf:1},Bouldern:{Rücken:2,Bizeps:2,Schultern:1},Laufen:{Beine:2},Sonstiges:{}};
-let S={tab:'heute',ex:[],sets:[],acts:[],chk:{soreness:{},energy:'mittel'},plan:[],note:''};
+let S={tab:'heute',ex:[],sets:[],acts:[],chk:{soreness:{},energy:'mittel'},plan:[],note:'',live:{wid:null,done:{}}};
 
 async function boot(){const{data:{session}}=await sb.auth.getSession();session?load():login()}
 function login(m=''){$('#app').innerHTML=`<h1>Gym Tracker</h1><p class=n>${m}</p><input id=em type=email placeholder="E-Mail"><input id=pw type=password placeholder="Passwort"><button onclick="auth(1)">Anmelden</button> <button class=g onclick="auth(0)">Registrieren</button>`}
@@ -82,7 +84,7 @@ async function ai(){
  const{data,error}=await sb.functions.invoke('plan',{body:{soreness:so,energy:en,minutes:+$('#tm').value||60,days_per_week:5,load:loadInfo(),
   activities:S.acts,last,exercises:S.ex.map(x=>({id:x.id,name:x.name,muscle:x.muscle}))}});
  if(error||!data?.plan){msg.textContent='Fehler: '+(error?.message||data?.error||'keine Antwort');return}
- S.plan=data.plan.filter(p=>S.ex.some(x=>x.id==p.id));S.note=data.note||'';S.tab='training';render()}
+ S.plan=data.plan.filter(p=>S.ex.some(x=>x.id==p.id));S.note=data.note||'';S.tab='aktiv';render()}
 
 function training(){
  const add=`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${S.ex.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>`;
@@ -99,10 +101,31 @@ async function save(){const rows=[];
  await sb.from('sets').insert(rows.map(r=>({...r,user_id:S.uid,workout_id:w.id})));
  S.plan=[];S.note='';S.tab='verlauf';load()}
 
+const REST=90,mm=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'),nSets=()=>S.plan.reduce((a,p)=>a+(p.sets||3),0);
+function aktiv(){const L=S.live;
+ const add=`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${S.ex.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>`;
+ if(!S.plan.length)return `<p class=n>Noch kein Plan. Lass dir unter „Heute“ einen vorschlagen oder füge Übungen hinzu.</p>`+add;
+ return `<h2 id=cnt>${Object.keys(L.done).length} von ${nSets()} Sätzen</h2><p class=n id=el></p><p id=rest></p>`+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id),g=sug(x);
+  return `<div class=card>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<b>${x.name}</b> <small>${x.rep_min}–${x.rep_max} Wdh</small><p>${g.t}</p>`
+  +[...Array(p.sets||3)].map((_,j)=>{const k=i+'_'+j,v=L.vals?.[k]||{};return `<div class="r2 ${L.done[k]?'done':''}" id="row${k}"><span>${j+1}</span><input id="w${k}" type=number step=.5 inputmode=decimal value="${v.w??g.w}"><input id="r${k}" type=number inputmode=numeric value="${v.r??x.rep_max}"><button class=ck onclick="tick(${i},${j})">✓</button></div>`}).join('')+`</div>`}).join('')
+  +add+`<button onclick="finish()">Training beenden</button>`}
+// Satz abhaken = sofort speichern (nochmal tippen = zurücknehmen)
+async function tick(i,j){const k=i+'_'+j,L=S.live,p=S.plan[i],x=S.ex.find(e=>e.id==p.id),row=$('#row'+k);
+ if(L.done[k]){await sb.from('sets').delete().eq('id',L.done[k]);delete L.done[k];row.classList.remove('done')}
+ else{const w=+$('#w'+k).value||0,r=+$('#r'+k).value||x.rep_max;
+  if(!L.wid){const{data,error}=await sb.from('workouts').insert({user_id:S.uid,day:S.today}).select().single();if(error)return alert(error.message);L.wid=data.id;L.start=Date.now()}
+  const{data,error}=await sb.from('sets').insert({user_id:S.uid,workout_id:L.wid,exercise_id:p.id,set_no:j+1,weight:w,reps:r}).select('id').single();
+  if(error)return alert(error.message);
+  L.done[k]=data.id;(L.vals??={})[k]={w,r};row.classList.add('done');S.rest=Date.now()+REST*1e3}
+ $('#cnt').textContent=`${Object.keys(L.done).length} von ${nSets()} Sätzen`}
+async function finish(){const L=S.live;if(L.wid&&!Object.keys(L.done).length)await sb.from('workouts').delete().eq('id',L.wid);
+ S.plan=[];S.note='';S.rest=0;S.live={wid:null,done:{}};S.tab='verlauf';load()}
+setInterval(()=>{const r=$('#rest'),e=$('#el');if(e&&S.live.start)e.textContent='Dauer '+mm((Date.now()-S.live.start)/1e3);
+ if(r){const t=Math.ceil((S.rest-Date.now())/1e3);r.textContent=!S.rest?'':t>0?'Pause '+mm(t):'Pause vorbei, weiter geht’s'}},1000);
 function verlauf(){const h=S.ex.map(x=>({x,s:sess(x.id).slice(0,3)})).filter(o=>o.s.length);
  return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):`<p class=n>Keine Trainings gefunden (Übungen: ${S.ex.length}, Sätze: ${S.sets.length}).</p>`}
 
-function render(){const T={heute,training,verlauf};
+function render(){const T={heute,aktiv,training,verlauf};
  $('#app').innerHTML=`<nav>${Object.keys(T).map(k=>`<button class="${S.tab==k?'on':''}" onclick="S.tab='${k}';render()">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}<button class=g onclick="sb.auth.signOut().then(boot)" title="Abmelden">⎋</button></nav>${S.err?`<p style="color:var(--hot)">Fehler: ${S.err}</p>`:''}${T[S.tab]()}`}
 boot();
 </script></body></html>
