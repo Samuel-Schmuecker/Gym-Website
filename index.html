@@ -19,6 +19,8 @@ label{display:flex;justify-content:space-between;align-items:center;gap:12px}lab
 .c{display:inline-block;padding:4px 10px;border-radius:99px;margin:3px 3px 3px 0;font-weight:600;color:#fff}.a{background:var(--ok)}.b{background:var(--mid)}.d{background:var(--hot)}
 .r2{display:grid;grid-template-columns:24px 1fr 1fr 52px;gap:8px;align-items:center;margin:4px 0}.r2.done{opacity:.55}.ck{margin:0;padding:10px 0;background:var(--card);color:var(--ink);border:1px solid var(--mut)}.done .ck{background:var(--ok);color:#fff;border-color:var(--ok)}
 nav button{padding:11px 4px}#rest{font-weight:600;color:var(--ac);margin:4px 0}
+.st{display:flex;align-items:center;gap:14px;margin:6px 0}.st button{margin:0;padding:8px 18px}.st b{font-size:20px;min-width:20px;text-align:center}
+.sub{display:flex;gap:6px;margin:6px 0}.sub button{flex:1;background:var(--card);color:var(--ink)}.sub button.on{background:var(--ac);color:#fff}
 </style></head><body><div id="app"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -27,8 +29,8 @@ const{SB_URL,SB_KEY}=window.CONFIG||{};
 if(!SB_URL||SB_URL.startsWith('DEINE')){document.body.innerHTML='<p>config.js fehlt oder ist nicht ausgefüllt.</p>';throw new Error('config')}
 const sb=supabase.createClient(SB_URL,SB_KEY);
 const $=s=>document.querySelector(s),f=n=>String(n).replace('.',','),ds=t=>new Date(t).toLocaleDateString('sv');
-const G=['Brust','Rücken','Schultern','Bizeps','Trizeps','Beine','Rumpf'];
-const ACT={Ski:{Beine:3,Rumpf:1},Bouldern:{Rücken:2,Bizeps:2,Schultern:1},Laufen:{Beine:2},Sonstiges:{}};
+const G=['Brust','Rücken','Schultern','Bizeps','Trizeps','Unterarme','Beine','Rumpf'];
+const ACT={Ski:{Beine:3,Rumpf:1},Bouldern:{Rücken:2,Bizeps:2,Unterarme:3,Schultern:1},Laufen:{Beine:2},Sonstiges:{}};
 let S={tab:'heute',ex:[],sets:[],acts:[],chk:{soreness:{},energy:'mittel'},plan:[],note:'',live:{wid:null,done:{}}};
 
 async function boot(){const{data:{session}}=await sb.auth.getSession();session?load():login()}
@@ -42,7 +44,7 @@ async function load(){
  const now=Date.now();S.today=ds(now);S.d3=ds(now-3*864e5);S.d7=ds(now-7*864e5);
  const[u,e,s,a,c,dr]=await Promise.all([sb.auth.getUser(),sb.from('exercises').select('*').order('name'),
   sb.from('sets').select('exercise_id,set_no,weight,reps,workout_id,workouts(day)').order('set_no').limit(2000),
-  sb.from('activities').select('*').gte('day',S.d7),sb.from('checkins').select('*').eq('day',S.today).maybeSingle(),sb.from('drafts').select('*').maybeSingle()]);
+  sb.from('activities').select('*').order('day',{ascending:false}).limit(300),sb.from('checkins').select('*').eq('day',S.today).maybeSingle(),sb.from('drafts').select('*').maybeSingle()]);
  S.err=[e,s,a,c,dr].map(x=>x.error?.message).filter(Boolean).join(' | ');
  S.uid=u.data.user.id;S.ex=e.data||[];S.sets=s.data||[];S.acts=a.data||[];if(c.data)S.chk=c.data;
  if(!S.dl&&dr.data){S.plan=dr.data.plan||[];S.note=dr.data.note||'';S.live=dr.data.live||{wid:null,done:{}};if(S.live.wid)S.tab='aktiv'}S.dl=1;render()}
@@ -55,7 +57,7 @@ function sug(x){const l=sess(x.id)[0];if(!l)return{w:'',t:'Noch keine Daten – 
  const w=Math.max(...l.s.map(y=>+y.weight||0)),up=l.s.every(y=>y.reps>=x.rep_max),nw=up?w+ +x.step:w,kg=v=>v?f(v)+' kg':'Körpergewicht';
  return{w:nw,t:`Letztes Mal: ${l.s.map(y=>y.reps).join('/')} Wdh @ ${kg(w)} → ${up&&x.step>0?'heute '+kg(nw):'halten, Ziel '+x.rep_max+' Wdh'}`}}
 // Belastung der letzten 3 Tage pro Muskelgruppe (Sätze + Aktivitäten)
-const IND={Rücken:{Bizeps:.5},Brust:{Trizeps:.5,Schultern:.3},Schultern:{Trizeps:.5}},SMALL=['Bizeps','Trizeps','Schultern','Rumpf'];
+const IND={Rücken:{Bizeps:.5,Unterarme:.5},Brust:{Trizeps:.5,Schultern:.3},Schultern:{Trizeps:.5}},SMALL=['Bizeps','Trizeps','Schultern','Rumpf','Unterarme'];
 const ago=d=>{const n=Math.round((new Date(S.today)-new Date(d))/864e5);return n<=0?'heute':n==1?'gestern':'vor '+n+' Tagen'};
 function loadInfo(){const L=Object.fromEntries(G.map(g=>[g,{v:0,last:''}])),m=Object.fromEntries(S.ex.map(e=>[e.id,e.muscle]));
  const add=(g,k,d)=>{if(!L[g])return;if(d>=S.d3)L[g].v+=k;if(k>=.5&&d>L[g].last)L[g].last=d};
@@ -73,7 +75,7 @@ function heute(){const L=loadInfo(),sk=S.chk.soreness||{};
  <h2>Aktivität eintragen</h2><label>Art<select id=at>${o(Object.keys(ACT))}</select></label>
  <label>Dauer (Min)<input id=am type=number placeholder="optional"></label><label>Anstrengung 1–10<input id=ai type=number min=1 max=10 value=6></label>
  <button class=g onclick="addAct()">Aktivität speichern</button>
- ${S.acts.map(a=>`<p class=n>${a.day.slice(8)}.${a.day.slice(5,7)}. ${a.type}, Anstrengung ${a.intensity}</p>`).join('')}`}
+ ${S.acts.filter(a=>a.day>=S.d7).map(a=>`<p class=n>${a.day.slice(8)}.${a.day.slice(5,7)}. ${a.type}, Anstrengung ${a.intensity}</p>`).join('')}`}
 
 async function addAct(){await sb.from('activities').insert({user_id:S.uid,day:S.today,type:$('#at').value,minutes:+$('#am').value||null,intensity:+$('#ai').value||5});load()}
 
@@ -83,21 +85,22 @@ async function ai(){
  await sb.from('checkins').upsert({user_id:S.uid,day:S.today,soreness:so,energy:en});
  const last=S.ex.map(x=>{const l=sess(x.id)[0];return l&&{id:x.id,day:l.day,reps:l.s.map(y=>y.reps),kg:Math.max(...l.s.map(y=>+y.weight||0))}}).filter(Boolean);
  const{data,error}=await sb.functions.invoke('plan',{body:{soreness:so,energy:en,minutes:+$('#tm').value||60,days_per_week:5,load:loadInfo(),
-  activities:S.acts,last,exercises:S.ex.map(x=>({id:x.id,name:x.name,muscle:x.muscle}))}});
+  activities:S.acts.filter(a=>a.day>=S.d7),last,exercises:S.ex.map(x=>({id:x.id,name:x.name,muscle:x.muscle}))}});
  if(error||!data?.plan){msg.textContent='Fehler: '+(error?.message||data?.error||'keine Antwort');return}
  S.plan=data.plan.filter(p=>S.ex.some(x=>x.id==p.id));S.note=data.note||'';S.tab='plan';persist();render()}
 
 function persist(){if(!S.uid)return;sb.from('drafts').upsert({user_id:S.uid,plan:S.plan,note:S.note,live:S.live,updated_at:new Date().toISOString()}).then(r=>{if(r.error&&!S.pe){S.pe=1;alert('Plan konnte nicht gespeichert werden: '+r.error.message)}})}
-const addSel=()=>`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${S.ex.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>`;
+const addSel=()=>`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${G.map(g=>`<optgroup label="${g}">${S.ex.filter(x=>x.muscle==g).map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</optgroup>`).join('')}</select>`;
 // Reiter Plan: Plan ansehen und anpassen (wird automatisch gespeichert)
 function planTab(){const run=S.live.wid;
  if(!S.plan.length)return `<p class=n>Noch kein Plan. Lass dir unter „Heute“ einen vorschlagen oder füge Übungen hinzu.</p>`+addSel();
  return (S.note?`<p class=n>${S.note}</p>`:'')+(run?'<p class=n>Training läuft, Übungen und Satzzahl sind gesperrt.</p>':'')+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id),g=sug(x);
   return `<div class=card>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<b>${x.name}</b> <small>${x.muscle}, ${x.rep_min}–${x.rep_max} Wdh</small><p>${g.t}</p>`
-  +(run?'':`<label>Sätze<select onchange="setN(${i},this.value)">${o([1,2,3,4,5],p.sets||3)}</select></label><button class=g onclick="rm(${i})">Entfernen</button>`)+`</div>`}).join('')
+  +(run?'':`<div class=st>Sätze <button class=g onclick="setN(${i},-1)">−</button><b>${p.sets||3}</b><button class=g onclick="setN(${i},1)">+</button></div><button class=g onclick="rm(${i})">Entfernen</button>`)+`</div>`}).join('')
   +addSel()+`<p class=n>Der Plan wird automatisch gespeichert.</p><button onclick="S.tab='aktiv';render()">${run?'Zum laufenden Training':'Training starten'}</button>`}
-function addEx(id){if(id){S.plan.push({id,sets:3});persist();render()}}
-function setN(i,v){if(S.live.wid)return;S.plan[i].sets=+v;persist()}
+function addEx(id){if(id){const l=sess(id)[0];S.plan.push({id,sets:Math.min(10,l?l.s.length:3)});persist();render()}}
+function setN(i,d){if(S.live.wid)return;S.plan[i].sets=Math.min(10,Math.max(1,(S.plan[i].sets||3)+d));persist();render()}
+function adj(i,d){const p=S.plan[i],n=p.sets||3;if(d<0&&(n<=1||S.live.done[i+'_'+(n-1)]))return alert(n<=1?'Mindestens 1 Satz.':'Der letzte Satz ist schon abgehakt. Nimm ihn erst zurück.');p.sets=Math.min(10,Math.max(1,n+d));persist();render()}
 function rm(i){if(S.live.wid)return;S.plan.splice(i,1);persist();render()}
 function val(k){(S.live.vals??={})[k]={w:+$('#w'+k).value||0,r:+$('#r'+k).value||0};persist()}
 
@@ -108,7 +111,7 @@ function aktiv(){const L=S.live;
  if(!S.plan.length)return `<p class=n>Noch kein Plan. Erstelle oder öffne zuerst einen Plan im Reiter „Plan“.</p>`+add;
  return `<h2 id=cnt>${Object.keys(L.done).length} von ${nSets()} Sätzen</h2><p class=n id=el></p><p id=rest></p>`+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id),g=sug(x);
   return `<div class=card>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<b>${x.name}</b> <small>${x.rep_min}–${x.rep_max} Wdh</small><p>${g.t}</p>`
-  +[...Array(p.sets||3)].map((_,j)=>{const k=i+'_'+j,v=L.vals?.[k]||{};return `<div class="r2 ${L.done[k]?'done':''}" id="row${k}"><span>${j+1}</span><input id="w${k}" onchange="val('${k}')" type=number step=.5 inputmode=decimal value="${v.w??g.w}"><input id="r${k}" onchange="val('${k}')" type=number inputmode=numeric value="${v.r??x.rep_max}"><button class=ck onclick="tick(${i},${j})">✓</button></div>`}).join('')+`</div>`}).join('')
+  +[...Array(p.sets||3)].map((_,j)=>{const k=i+'_'+j,v=L.vals?.[k]||{};return `<div class="r2 ${L.done[k]?'done':''}" id="row${k}"><span>${j+1}</span><input id="w${k}" onchange="val('${k}')" type=number step=.5 inputmode=decimal value="${v.w??g.w}"><input id="r${k}" onchange="val('${k}')" type=number inputmode=numeric value="${v.r??x.rep_max}"><button class=ck onclick="tick(${i},${j})">✓</button></div>`}).join('')+`<button class=g onclick="adj(${i},1)">+ Satz</button> <button class=g onclick="adj(${i},-1)">− Satz</button></div>`}).join('')
   +add+`<button onclick="finish()">Training beenden</button>`}
 // Satz abhaken = sofort speichern (nochmal tippen = zurücknehmen)
 async function tick(i,j){const k=i+'_'+j,L=S.live,p=S.plan[i],x=S.ex.find(e=>e.id==p.id),row=$('#row'+k);
@@ -123,7 +126,16 @@ async function finish(){const L=S.live;if(L.wid&&!Object.keys(L.done).length)awa
  S.plan=[];S.note='';S.rest=0;S.live={wid:null,done:{}};await sb.from('drafts').delete().eq('user_id',S.uid);S.tab='verlauf';load()}
 setInterval(()=>{const r=$('#rest'),e=$('#el');if(e&&S.live.start)e.textContent='Dauer '+mm((Date.now()-S.live.start)/1e3);
  if(r){const t=Math.ceil((S.rest-Date.now())/1e3);r.textContent=!S.rest?'':t>0?'Pause '+mm(t):'Pause vorbei, weiter geht’s'}},1000);
-function verlauf(){const h=S.ex.map(x=>({x,s:sess(x.id).slice(0,3)})).filter(o=>o.s.length);
+const mus=id=>S.ex.find(e=>e.id==id)?.muscle,wd=d=>new Date(d).toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'numeric'});
+const fmt=l=>{const o=[];let w;l.forEach(y=>{if(!o.length||y.weight!=w){o.push({w:y.weight,r:[]});w=y.weight}o[o.length-1].r.push(y.reps)});return o.map(g=>(+g.w?f(g.w)+' kg: ':'')+g.r.join(', ')).join(' | ')};
+function verlauf(){return `<div class=sub><button class="${S.vt!='u'?'on':''}" onclick="S.vt='t';render()">Tage</button><button class="${S.vt=='u'?'on':''}" onclick="S.vt='u';render()">Pro Übung</button></div>`+(S.vt=='u'?proUebung():tage())}
+function tage(){const D={};
+ S.sets.forEach(x=>{((D[x.workouts.day]??={ex:{},acts:[]}).ex[x.exercise_id]??=[]).push(x)});
+ S.acts.forEach(a=>(D[a.day]??={ex:{},acts:[]}).acts.push(a));
+ const days=Object.keys(D).sort().reverse();
+ return days.length?days.map(d=>{const{ex,acts}=D[d],ids=Object.keys(ex),n=ids.reduce((a,i)=>a+ex[i].length,0),gr=[...new Set(ids.map(mus).filter(Boolean))].join(', ');
+  return `<div class=card><b>${wd(d)}</b> <small>${n?n+' Sätze, '+gr:''}</small>`+ids.map(i=>`<p><strong>${S.ex.find(e=>e.id==i)?.name||i}</strong><br>${fmt(ex[i].sort((a,b)=>a.set_no-b.set_no))}</p>`).join('')+acts.map(a=>`<p class=n>${a.type}${a.minutes?', '+a.minutes+' Min':''}, Anstrengung ${a.intensity}</p>`).join('')+'</div>'}).join(''):'<p class=n>Noch keine Trainings gespeichert.</p>'}
+function proUebung(){const h=S.ex.map(x=>({x,s:sess(x.id).slice(0,5)})).filter(o=>o.s.length);
  return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):`<p class=n>Keine Trainings gefunden (Übungen: ${S.ex.length}, Sätze: ${S.sets.length}).</p>`}
 
 function render(){const T={heute,plan:planTab,aktiv,verlauf};
