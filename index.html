@@ -43,6 +43,8 @@ textarea{font:16px Barlow;width:100%;padding:10px 12px;border:1px solid var(--li
 .rir{font:600 12px Barlow;padding:2px 8px;border-radius:99px;background:color-mix(in srgb,var(--ac) 16%,var(--card));color:var(--ac);vertical-align:middle}
 .tag{padding:5px 12px;border-radius:99px;background:color-mix(in srgb,var(--ac) 14%,var(--card));color:var(--ac);font-weight:600;font-size:14px}
 .tip{font-size:14px;margin:8px 0 0;color:var(--ink)}.warm{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--mid);border-radius:8px;background:color-mix(in srgb,var(--mid) 12%,var(--card));font-size:14px}.warm b{margin-right:6px}
+svg.body{width:100%;height:auto;max-height:340px}.bp{cursor:pointer;stroke:var(--card);stroke-width:1.5}.bp.sel{stroke:var(--ink);stroke-width:2.5}
+.leg{display:flex;gap:14px;justify-content:center;font-size:13px;color:var(--mut)}.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}.rir.adv{background:color-mix(in srgb,var(--mid) 18%,var(--card));color:var(--mid)}
 </style></head><body><div id="app"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -89,8 +91,8 @@ function loadInfo(){const L=Object.fromEntries(G.map(g=>[g,{v:0,last:''}])),m=Ob
 const o=(l,v)=>l.map(x=>`<option ${x==v?'selected':''}>${x}</option>`).join('');
 
 function heute(){const L=loadInfo(),sk=S.chk.soreness||{};
- return `${dayNote()}<h2>Belastung der letzten 3 Tage</h2><div class=tiles>${G.map(g=>{const i=L[g],c=i.stufe=='frisch'?'a':i.stufe=='mittel'?'b':'d';return `<div class="tile ${c}"><b>${g}</b><span>${i.stufe}</span><small>${i.zuletzt=='nie'?'–':i.zuletzt}</small></div>`}).join('')}</div>
- <h2>Muskelkater <small>0 keiner – 3 stark</small></h2><div class="card g2">${G.map(g=>`<label>${g}<select id="sk_${g}">${o([0,1,2,3],sk[g]||0)}</select></label>`).join('')}</div>
+ return `${dayNote()}<h2>Auslastung</h2><div class=card id=bodyBox>${bodyHtml()}</div><h2>Belastung der letzten 3 Tage</h2><div class=tiles>${G.map(g=>{const i=L[g],c=i.stufe=='frisch'?'a':i.stufe=='mittel'?'b':'d';return `<div class="tile ${c}"><b>${g}</b><span>${i.stufe}</span><small>${i.zuletzt=='nie'?'–':i.zuletzt}</small></div>`}).join('')}</div>
+ <h2>Muskelkater <small>0 keiner – 3 stark</small></h2><div class="card g2">${G.map(g=>`<label>${g}<select id="sk_${g}" onchange="skchg('${g}',this.value)">${o([0,1,2,3],sk[g]||0)}</select></label>`).join('')}</div>
  <details class=card><summary>Einsteiger-Guide: Muskelkater und RIR</summary><p><strong>Muskelkater:</strong> 0 = ok, normal trainieren. 1 = leicht, diese Gruppe höchstens 2 Sätze. 2–3 = diese Gruppe heute pausieren.</p><p><strong>RIR 2–3</strong> heißt: Beende jeden Satz so, dass du noch 2–3 saubere Wiederholungen im Tank hättest.</p><p>Stechender Schmerz oder Gelenkschmerz ist kein Muskelkater: dann pausieren.</p></details>
  <div class=card><label>Energie<select id=en>${o(['gut','mittel','schlecht'],S.chk.energy)}</select></label>
  <label>Zeit (Min)<input id=tm type=number value=${S.set.minutes}></label></div>
@@ -109,16 +111,17 @@ async function ai(){
  await sb.from('checkins').upsert({user_id:S.uid,day:S.today,soreness:so,energy:en});
  const last=S.ex.map(x=>{const l=sess(x.id)[0];return l&&{id:x.id,day:l.day,reps:l.s.map(y=>y.reps),kg:Math.max(...l.s.map(y=>+y.weight||0))}}).filter(Boolean);
  const{data,error}=await sb.functions.invoke('plan',{body:{soreness:so,energy:en,minutes:+$('#tm').value||60,days_per_week:S.set.days,settings:setPayload(),load:loadInfo(),
-  activities:S.acts.filter(a=>a.day>=S.d7),last,exercises:S.ex.filter(x=>!S.set.excl.includes(x.id)).map(x=>({id:x.id,name:x.name,muscle:x.muscle}))}});
+  activities:S.acts.filter(a=>a.day>=S.d7),last,exercises:S.ex.filter(x=>okEx(x.id)).map(x=>({id:x.id,name:x.name,muscle:x.muscle}))}});
  if(error||!data?.plan){msg.textContent='Fehler: '+(error?.message||data?.error||'keine Antwort');return}
  const cl=(v,a,b,d)=>Math.min(b,Math.max(a,Math.round(+v)||d));
- const np=(Array.isArray(data.plan)?data.plan:[]).filter(p=>p&&S.ex.some(x=>x.id==p.id)&&!S.set.excl.includes(p.id)).map(p=>({id:p.id,sets:cl(p.sets,1,6,3),rir:String(p.rir??'2-3'),rest_sec:cl(p.rest_sec,30,300,S.set.rest||90),warmup:String(p.warmup??''),tip:String(p.tip??'')}));
+ const np=(Array.isArray(data.plan)?data.plan:[]).filter(p=>p&&S.ex.some(x=>x.id==p.id)&&okEx(p.id)).map(p=>({id:p.id,sets:cl(p.sets,1,6,3),rir:String(p.rir??'2-3'),rest_sec:cl(p.rest_sec,30,300,S.set.rest||90),warmup:String(p.warmup??''),tip:String(p.tip??'')}));
  if(!np.length){msg.textContent='Die KI hat keinen brauchbaren Plan geliefert. Versuch es nochmal.';return}
  S.plan=np;S.note=String(data.note||'');S.live.tags=(Array.isArray(data.focus_tags)?data.focus_tags:[]).slice(0,3).map(String);S.tab='plan';persist();render()}
 
 function persist(){if(!S.uid)return;sb.from('drafts').upsert({user_id:S.uid,plan:S.plan,note:S.note,live:S.live,updated_at:new Date().toISOString()}).then(r=>{if(r.error&&!S.pe){S.pe=1;alert('Plan konnte nicht gespeichert werden: '+r.error.message)}})}
-const addSel=()=>`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${G.map(g=>`<optgroup label="${g}">${S.ex.filter(x=>x.muscle==g).map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</optgroup>`).join('')}</select>`;
-const rirB=p=>`<span class=rir>RIR ${esc(String(p.rir??'2-3').replace('-','–'))}</span>`,
+const addSel=()=>`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${G.map(g=>`<optgroup label="${g}">${S.ex.filter(x=>x.muscle==g).map(x=>`<option value="${x.id}">${x.name}${adv(x.id)?' (fortgeschritten)':''}</option>`).join('')}</optgroup>`).join('')}</select>`;
+const ADV=new Set(['rdl','dips','hip_thrust','lunges','weighted_pullup']),adv=id=>ADV.has(id),okEx=id=>!S.set.excl.includes(id)&&(S.set.exp!='anfaenger'||!adv(id));
+const rirB=p=>`<span class=rir>RIR ${esc(String(p.rir??'2-3').replace('-','–'))}</span>${adv(p.id)?' <span class="rir adv">Fortgeschritten</span>':''}`,
 extra=p=>{const w=String(p.warmup??'').trim(),t=String(p.tip??'').trim();return(w?`<div class=warm><b>Aufwärmen</b>${esc(w)}</div>`:'')+(t?`<p class=tip><strong>Tipp</strong> ${esc(t)}</p>`:'')};
 // Reiter Plan: Plan ansehen und anpassen (wird automatisch gespeichert)
 function planTab(){const run=S.live.wid;
@@ -127,7 +130,7 @@ function planTab(){const run=S.live.wid;
   return `<div class=card><div class=eh>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<div><b>${x.name}</b> <small>${x.muscle}, ${rr(x)[0]}–${rr(x)[1]} Wdh</small> ${rirB(p)}<p>${g.t}</p></div></div>${extra(p)}`
   +(run?'':`<div class=st>Sätze <button class=g onclick="setN(${i},-1)">−</button><b>${p.sets||3}</b><button class=g onclick="setN(${i},1)">+</button></div><button class=g onclick="rm(${i})">Entfernen</button>`)+`</div>`}).join('')
   +addSel()+`<p class=n>Der Plan wird automatisch gespeichert.</p><button onclick="S.tab='aktiv';render()">${run?'Zum laufenden Training':'Training starten'}</button>`}
-function addEx(id){if(id){const l=sess(id)[0];S.plan.push({id,sets:Math.min(10,l?l.s.length:3),rir:'2-3',rest_sec:S.set.rest||90,warmup:'',tip:''});persist();render()}}
+function addEx(id){if(id){if(adv(id)&&S.set.exp=='anfaenger'&&!confirm('Diese Übung ist eher fortgeschritten (saubere Technik nötig). Trotzdem hinzufügen?')){render();return}const l=sess(id)[0];S.plan.push({id,sets:Math.min(10,l?l.s.length:3),rir:'2-3',rest_sec:S.set.rest||90,warmup:'',tip:''});persist();render()}}
 function setN(i,d){if(S.live.wid)return;S.plan[i].sets=Math.min(10,Math.max(1,(S.plan[i].sets||3)+d));persist();render()}
 function adj(i,d){const p=S.plan[i],n=p.sets||3;if(d<0&&(n<=1||S.live.done[i+'_'+(n-1)]))return alert(n<=1?'Mindestens 1 Satz.':'Der letzte Satz ist schon abgehakt. Nimm ihn erst zurück.');p.sets=Math.min(10,Math.max(1,n+d));persist();render()}
 function rm(i){if(S.live.wid)return;S.plan.splice(i,1);persist();render()}
@@ -167,6 +170,22 @@ function tage(){const D={};
 function proUebung(){const h=S.ex.map(x=>({x,s:sess(x.id).slice(0,5)})).filter(o=>o.s.length);
  return h.length?h.map(({x,s})=>`<div class=card><b>${x.name}</b>${s.map(t=>`<p>${t.day.slice(8)}.${t.day.slice(5,7)}.: ${t.s.map(y=>f(y.weight)+' kg × '+y.reps).join(', ')}</p>`).join('')}</div>`).join(''):`<p class=n>Keine Trainings gefunden (Übungen: ${S.ex.length}, Sätze: ${S.sets.length}).</p>`}
 
+// ---- Körperfigur: Auslastung (Belastung oder Muskelkater) ----
+function bodyHtml(){const L=loadInfo(),sk=S.chk.soreness||{},m=S.bm=='m',sel=S.bg,
+ col=g=>`var(--${m?(sk[g]>=2?'hot':sk[g]==1?'mid':'ok'):({frisch:'ok',mittel:'mid',hoch:'hot'})[L[g].stufe]})`,
+ M=(g,t)=>`<${t} fill="${col(g)}" class="bp${sel==g?' sel':''}" onclick="bodyTap('${g}')"/>`,N=t=>`<${t} fill="var(--line)"/>`,
+ head=N('circle cx="100" cy="22" r="14"')+N('rect x="94" y="34" width="12" height="8" rx="3"')+N('ellipse cx="46" cy="144" rx="5" ry="7"')+N('ellipse cx="154" cy="144" rx="5" ry="7"'),
+ arms=M('Schultern','ellipse cx="64" cy="56" rx="11" ry="10"')+M('Schultern','ellipse cx="136" cy="56" rx="11" ry="10"')+M('Unterarme','ellipse cx="50" cy="120" rx="6" ry="17"')+M('Unterarme','ellipse cx="150" cy="120" rx="6" ry="17"'),
+ calves=M('Beine','ellipse cx="87" cy="214" rx="9" ry="19"')+M('Beine','ellipse cx="113" cy="214" rx="9" ry="19"'),
+ front=head+arms+M('Brust','path d="M74 56 Q87 51 99 58 L99 79 Q86 84 74 75 Z"')+M('Brust','path d="M126 56 Q113 51 101 58 L101 79 Q114 84 126 75 Z"')+M('Rumpf','path d="M85 82 H115 V121 Q100 129 85 121 Z"')+M('Bizeps','ellipse cx="57" cy="84" rx="7" ry="17"')+M('Bizeps','ellipse cx="143" cy="84" rx="7" ry="17"')+N('rect x="82" y="122" width="36" height="14" rx="6"')+M('Beine','ellipse cx="89" cy="164" rx="13" ry="29"')+M('Beine','ellipse cx="111" cy="164" rx="13" ry="29"')+calves,
+ back=head+arms+M('Rücken','path d="M76 50 Q100 44 124 50 L131 72 Q126 100 116 120 H84 Q74 100 69 72 Z"')+M('Trizeps','ellipse cx="57" cy="84" rx="7" ry="17"')+M('Trizeps','ellipse cx="143" cy="84" rx="7" ry="17"')+M('Beine','rect x="82" y="122" width="36" height="18" rx="8"')+M('Beine','ellipse cx="89" cy="166" rx="13" ry="27"')+M('Beine','ellipse cx="111" cy="166" rx="13" ry="27"')+calves,
+ txt=sel?(m?`${sel}: Muskelkater ${sk[sel]||0} von 3`:`${sel}: ${L[sel].stufe}, ${L[sel].sätze} Sätze (gewichtet), zuletzt ${L[sel].zuletzt}`):'Tippe auf eine Muskelgruppe.';
+ return `<div class=sub><button class="${m?'':'on'}" onclick="S.bm='b';bodyUpd()">Belastung</button><button class="${m?'on':''}" onclick="S.bm='m';bodyUpd()">Muskelkater</button></div>
+ <svg class="body" viewBox="0 0 400 252" role="img" aria-label="Körperfigur mit der Auslastung der Muskelgruppen"><g>${front}</g><g transform="translate(200 0)">${back}</g><text x="100" y="248" text-anchor="middle" font-size="11" fill="var(--mut)">Vorne</text><text x="300" y="248" text-anchor="middle" font-size="11" fill="var(--mut)">Hinten</text></svg>
+ <p class=n style="text-align:center;min-height:22px">${txt}</p><div class=leg><span><i style="background:var(--ok)"></i>${m?'ok':'frisch'}</span><span><i style="background:var(--mid)"></i>${m?'leicht':'mittel'}</span><span><i style="background:var(--hot)"></i>${m?'stark':'hoch'}</span></div>`}
+function bodyUpd(){const e=$('#bodyBox');if(e)e.innerHTML=bodyHtml()}
+function bodyTap(g){S.bg=g;bodyUpd()}
+function skchg(g,v){(S.chk.soreness??={})[g]=+v;bodyUpd()}
 // ---- Einstellungen ----
 const DEF={goals:['muskel','ober','bouldern'],goal_text:'',exp:'anfaenger',style:'muskel',days:5,minutes:60,boulder:1,rest:90,bdays:[],fdays:[],excl:[],notes:''};
 const GOALS={muskel:'Muskelaufbau am ganzen Körper',ober:'Oberkörper betonen',bouldern:'Stärker fürs Bouldern',kraft:'Mehr Kraft'},EXPL={anfaenger:'Anfänger',fort:'Fortgeschritten',profi:'Profi'},STY={muskel:'Muskelaufbau (Standard)',kraft:'Kraft (5–8 Wdh)',mix:'Mix (6–10 Wdh)'},WD=['So','Mo','Di','Mi','Do','Fr','Sa'];
@@ -180,7 +199,7 @@ function tg(k,v,quiet){readSet();const a=S.set[k],i=a.indexOf(v);i<0?a.push(v):a
 async function saveSet(){readSet();const{error}=await sb.from('settings').upsert({user_id:S.uid,data:S.set});if(error)return alert(error.message);S.tab='heute';render();scrollTo(0,0)}
 function einst(){const t=S.set,ch=(on,fn,l)=>`<button class="chip ${on?'on':''}" onclick="${fn}">${l}</button>`;
  return `<h2>Ziele</h2><div class=card><div class=chips>${Object.entries(GOALS).map(([k,l])=>ch(t.goals.includes(k),`tg('goals','${k}')`,l)).join('')}</div><input id=gt placeholder="Eigenes Ziel (optional)" value="${esc(t.goal_text)}"></div>
- <h2>Training</h2><div class=card><label>Erfahrung<select id=ex>${opts(EXPL,t.exp)}</select></label><label>Stil<select id=sty>${opts(STY,t.style)}</select></label><label>Trainingstage pro Woche<input id=dw type=number min=1 max=7 value=${t.days}></label><label>Standardzeit (Min)<input id=mi type=number value=${t.minutes}></label><label>Bouldern pro Woche<input id=bw type=number min=0 max=7 value=${t.boulder}></label><label>Pause (Sek)<input id=rs type=number value=${t.rest}></label></div>
+ <h2>Training</h2><div class=card><label>Erfahrung<select id=ex>${opts(EXPL,t.exp)}</select></label><small>Bei „Anfänger“ schlägt die KI keine fortgeschrittenen Übungen vor.</small><label>Stil<select id=sty>${opts(STY,t.style)}</select></label><label>Trainingstage pro Woche<input id=dw type=number min=1 max=7 value=${t.days}></label><label>Standardzeit (Min)<input id=mi type=number value=${t.minutes}></label><label>Bouldern pro Woche<input id=bw type=number min=0 max=7 value=${t.boulder}></label><label>Pause (Sek)<input id=rs type=number value=${t.rest}></label></div>
  <h2>Feste Wochentage</h2><div class=card><p class=n>Bouldern</p><div class=chips>${WD.map((d,i)=>ch(t.bdays.includes(i),`tg('bdays',${i})`,d)).join('')}</div><p class=n>Ruhetage</p><div class=chips>${WD.map((d,i)=>ch(t.fdays.includes(i),`tg('fdays',${i})`,d)).join('')}</div></div>
  <h2>Übungen ausschließen</h2>${G.map(g=>`<details class=card><summary>${g}</summary>${S.ex.filter(x=>x.muscle==g).map(x=>`<label><span>${x.name}</span><input type=checkbox style="width:24px" ${t.excl.includes(x.id)?'checked':''} onchange="tg('excl','${x.id}',1)"></label>`).join('')}</details>`).join('')}
  <h2>Hinweise für die KI</h2><div class=card><textarea id=nt rows=3 placeholder="z. B. Schultern vorsichtig steigern">${esc(t.notes)}</textarea><small>Geht zur Planung an Google (Gemini). Keine Gesundheitsdetails oder Diagnosen eintragen.</small></div>
