@@ -45,6 +45,7 @@ textarea{font:16px Barlow;width:100%;padding:10px 12px;border:1px solid var(--li
 .tip{font-size:14px;margin:8px 0 0;color:var(--ink)}.warm{margin:8px 0 0;padding:8px 10px;border-left:3px solid var(--mid);border-radius:8px;background:color-mix(in srgb,var(--mid) 12%,var(--card));font-size:14px}.warm b{margin-right:6px}
 svg.body{width:100%;height:auto;max-height:340px}.bp{cursor:pointer;stroke:var(--card);stroke-width:1.5}.bp.sel{stroke:var(--ink);stroke-width:2.5}
 .leg{display:flex;gap:14px;justify-content:center;font-size:13px;color:var(--mut)}.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}.rir.adv{background:color-mix(in srgb,var(--mid) 18%,var(--card));color:var(--mid)}
+button.g.warn{color:var(--hot);border-color:var(--hot)}.sm{padding:8px;font-size:15px;margin:8px 0 0}
 </style></head><body><div id="app"></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -120,7 +121,7 @@ async function ai(){
 
 function persist(){if(!S.uid)return;sb.from('drafts').upsert({user_id:S.uid,plan:S.plan,note:S.note,live:S.live,updated_at:new Date().toISOString()}).then(r=>{if(r.error&&!S.pe){S.pe=1;alert('Plan konnte nicht gespeichert werden: '+r.error.message)}})}
 const addSel=()=>`<select onchange="addEx(this.value)"><option value="">+ Übung hinzufügen</option>${G.map(g=>`<optgroup label="${g}">${S.ex.filter(x=>x.muscle==g).map(x=>`<option value="${x.id}">${x.name}${adv(x.id)?' (fortgeschritten)':''}</option>`).join('')}</optgroup>`).join('')}</select>`;
-const ADV=new Set(['rdl','dips','hip_thrust','lunges','weighted_pullup']),adv=id=>ADV.has(id),okEx=id=>!S.set.excl.includes(id)&&(S.set.exp!='anfaenger'||!adv(id));
+const ADV=new Set(['rdl','dips','hip_thrust','lunges']),adv=id=>ADV.has(id),okEx=id=>!S.set.excl.includes(id)&&(S.set.exp!='anfaenger'||!adv(id));
 const rirB=p=>`<span class=rir>RIR ${esc(String(p.rir??'2-3').replace('-','–'))}</span>${adv(p.id)?' <span class="rir adv">Fortgeschritten</span>':''}`,
 extra=p=>{const w=String(p.warmup??'').trim(),t=String(p.tip??'').trim();return(w?`<div class=warm><b>Aufwärmen</b>${esc(w)}</div>`:'')+(t?`<p class=tip><strong>Tipp</strong> ${esc(t)}</p>`:'')};
 // Reiter Plan: Plan ansehen und anpassen (wird automatisch gespeichert)
@@ -129,10 +130,13 @@ function planTab(){const run=S.live.wid;
  return ((S.live.tags||[]).length?`<div class=chips>${S.live.tags.map(t=>`<span class=tag>${esc(t)}</span>`).join('')}</div>`:'')+(S.note?`<p class=n>${esc(S.note)}</p>`:'')+(run?'<p class=n>Training läuft, Übungen und Satzzahl sind gesperrt.</p>':'')+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id);if(!x)return '';const g=sug(x);
   return `<div class=card><div class=eh>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<div><b>${x.name}</b> <small>${x.muscle}, ${rr(x)[0]}–${rr(x)[1]} Wdh</small> ${rirB(p)}<p>${g.t}</p></div></div>${extra(p)}`
   +(run?'':`<div class=st>Sätze <button class=g onclick="setN(${i},-1)">−</button><b>${p.sets||3}</b><button class=g onclick="setN(${i},1)">+</button></div><button class=g onclick="rm(${i})">Entfernen</button>`)+`</div>`}).join('')
-  +addSel()+`<p class=n>Der Plan wird automatisch gespeichert.</p><button onclick="S.tab='aktiv';render()">${run?'Zum laufenden Training':'Training starten'}</button>`}
+  +addSel()+`<p class=n>Der Plan wird automatisch gespeichert.</p><button onclick="S.tab='aktiv';render()">${run?'Zum laufenden Training':'Training starten'}</button>${run?'':'<button class="g warn" onclick="clearPlan()">Plan verwerfen</button>'}`}
 function addEx(id){if(id){if(adv(id)&&S.set.exp=='anfaenger'&&!confirm('Diese Übung ist eher fortgeschritten (saubere Technik nötig). Trotzdem hinzufügen?')){render();return}const l=sess(id)[0];S.plan.push({id,sets:Math.min(10,l?l.s.length:3),rir:'2-3',rest_sec:S.set.rest||90,warmup:'',tip:''});persist();render()}}
 function setN(i,d){if(S.live.wid)return;S.plan[i].sets=Math.min(10,Math.max(1,(S.plan[i].sets||3)+d));persist();render()}
-function adj(i,d){const p=S.plan[i],n=p.sets||3;if(d<0&&(n<=1||S.live.done[i+'_'+(n-1)]))return alert(n<=1?'Mindestens 1 Satz.':'Der letzte Satz ist schon abgehakt. Nimm ihn erst zurück.');p.sets=Math.min(10,Math.max(1,n+d));persist();render()}
+async function adj(i,d){const p=S.plan[i],n=p.sets||3,k=i+'_'+(n-1),L=S.live;
+ if(d<0){if(n<=1)return alert('Mindestens 1 Satz. Zum Löschen der Übung „Übung entfernen“ nutzen.');
+  if(L.done[k]){if(!confirm('Der letzte Satz ist schon abgehakt und wird gelöscht. Weiter?'))return;const{error}=await sb.from('sets').delete().eq('id',L.done[k]);if(error)return alert(error.message);delete L.done[k];if(L.vals)delete L.vals[k]}}
+ p.sets=Math.min(10,Math.max(1,n+d));persist();render()}
 function rm(i){if(S.live.wid)return;S.plan.splice(i,1);persist();render()}
 function val(k){(S.live.vals??={})[k]={w:+$('#w'+k).value||0,r:+$('#r'+k).value||0};persist()}
 
@@ -140,11 +144,11 @@ function val(k){(S.live.vals??={})[k]={w:+$('#w'+k).value||0,r:+$('#r'+k).value|
 const REST=90,mm=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0'),nSets=()=>S.plan.reduce((a,p)=>a+(p.sets||3),0);
 function aktiv(){const L=S.live;
  const add=addSel();
- if(!S.plan.length)return `<p class=n>Noch kein Plan. Erstelle oder öffne zuerst einen Plan im Reiter „Plan“.</p>`+add;
+ if(!S.plan.length)return `<p class=n>Noch kein Plan. Erstelle oder öffne zuerst einen Plan im Reiter „Plan“.</p>`+add+(S.live.wid?'<button class="g warn" onclick="abort()">Training abbrechen</button>':'');
  return `<div class=live><b id=cnt>${Object.keys(L.done).length} von ${nSets()} Sätzen</b><small id=el></small><div class=bar><i id=pb style="width:${Math.round(Object.keys(L.done).length/nSets()*100)}%"></i></div><p id=rest></p></div>`+S.plan.map((p,i)=>{const x=S.ex.find(e=>e.id==p.id);if(!x)return '';const g=sug(x);
   return `<div class=card><div class=eh>${x.image_url?`<img src="${x.image_url}" loading=lazy alt="${x.name}">`:''}<div><b>${x.name}</b> <small>${rr(x)[0]}–${rr(x)[1]} Wdh</small> ${rirB(p)}<p>${g.t}</p></div></div>${extra(p)}<div class="r2 hd"><span></span><small>kg</small><small>Wdh</small><span></span></div>`
-  +[...Array(p.sets||3)].map((_,j)=>{const k=i+'_'+j,v=L.vals?.[k]||{};return `<div class="r2 ${L.done[k]?'done':''}" id="row${k}"><span>${j+1}</span><input id="w${k}" onchange="val('${k}')" type=number step=.5 inputmode=decimal value="${v.w??g.w}"><input id="r${k}" onchange="val('${k}')" type=number inputmode=numeric value="${v.r??rr(x)[1]}"><button class=ck onclick="tick(${i},${j})">✓</button></div>`}).join('')+`<div class=two><button class=g onclick="adj(${i},1)">+ Satz</button><button class=g onclick="adj(${i},-1)">− Satz</button></div></div>`}).join('')
-  +add+`<button onclick="finish()">Training beenden</button>`}
+  +[...Array(p.sets||3)].map((_,j)=>{const k=i+'_'+j,v=L.vals?.[k]||{};return `<div class="r2 ${L.done[k]?'done':''}" id="row${k}"><span>${j+1}</span><input id="w${k}" onchange="val('${k}')" type=number step=.5 inputmode=decimal value="${v.w??g.w}"><input id="r${k}" onchange="val('${k}')" type=number inputmode=numeric value="${v.r??rr(x)[1]}"><button class=ck onclick="tick(${i},${j})">✓</button></div>`}).join('')+`<div class=two><button class=g onclick="adj(${i},1)">+ Satz</button><button class=g onclick="adj(${i},-1)">− Satz</button></div><button class="g warn sm" onclick="rmLive(${i})">Übung entfernen</button></div>`}).join('')
+  +add+`<button onclick="finish()">Training beenden</button><button class="g warn" onclick="abort()">Training abbrechen</button>`}
 // Satz abhaken = sofort speichern (nochmal tippen = zurücknehmen)
 async function tick(i,j){const k=i+'_'+j,L=S.live,p=S.plan[i],x=S.ex.find(e=>e.id==p.id),row=$('#row'+k);if(!x||!row)return;
  if(L.done[k]){await sb.from('sets').delete().eq('id',L.done[k]);delete L.done[k];row.classList.remove('done')}
@@ -154,6 +158,18 @@ async function tick(i,j){const k=i+'_'+j,L=S.live,p=S.plan[i],x=S.ex.find(e=>e.i
   if(error)return alert(error.message);
   L.done[k]=data.id;(L.vals??={})[k]={w,r};row.classList.add('done');S.rest=Date.now()+(+p.rest_sec||S.set?.rest||90)*1e3}
  persist();$('#cnt').textContent=`${Object.keys(L.done).length} von ${nSets()} Sätzen`;$('#pb').style.width=Math.round(Object.keys(L.done).length/nSets()*100)+'%'}
+// Übung im laufenden Training entfernen (abgehakte Sätze werden gelöscht, Schlüssel rücken nach)
+async function rmLive(i){const L=S.live,ks=Object.keys(L.done).filter(k=>k.split('_')[0]==i),x=S.ex.find(e=>e.id==S.plan[i]?.id);
+ if(!confirm(`„${x?.name||'Übung'}“ entfernen?`+(ks.length?` Die ${ks.length} abgehakten Sätze werden gelöscht.`:'')))return;
+ if(ks.length){const{error}=await sb.from('sets').delete().in('id',ks.map(k=>L.done[k]));if(error)return alert(error.message)}
+ const sh=o=>{const r={};Object.entries(o||{}).forEach(([k,v])=>{const[a,b]=k.split('_');if(+a==i)return;r[(+a>i?+a-1:+a)+'_'+b]=v});return r};
+ L.done=sh(L.done);if(L.vals)L.vals=sh(L.vals);S.plan.splice(i,1);persist();render()}
+// Training abbrechen: Einheit samt abgehakter Sätze löschen, Plan bleibt
+async function abort(){const L=S.live,n=Object.keys(L.done).length;
+ if(!confirm(n?`Training abbrechen? Die ${n} abgehakten Sätze werden gelöscht. Der Plan bleibt erhalten.`:'Training abbrechen? Der Plan bleibt erhalten.'))return;
+ if(L.wid){const{error}=await sb.from('workouts').delete().eq('id',L.wid);if(error)return alert(error.message)}
+ S.live={wid:null,done:{},tags:L.tags};S.rest=0;persist();render()}
+function clearPlan(){if(!confirm('Plan verwerfen?'))return;S.plan=[];S.note='';S.live.tags=[];persist();render()}
 async function finish(){const L=S.live;if(L.wid&&!Object.keys(L.done).length)await sb.from('workouts').delete().eq('id',L.wid);
  S.plan=[];S.note='';S.rest=0;S.live={wid:null,done:{}};await sb.from('drafts').delete().eq('user_id',S.uid);S.tab='verlauf';load()}
 setInterval(()=>{const r=$('#rest'),e=$('#el');if(e&&S.live.start)e.textContent='Dauer '+mm((Date.now()-S.live.start)/1e3);
