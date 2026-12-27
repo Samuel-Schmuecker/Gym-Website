@@ -83,10 +83,18 @@ async function load(){
 function sess(id){const m={};S.sets.filter(x=>x.exercise_id==id).forEach(x=>(m[x.workout_id]??={day:x.workouts?.day||'',s:[]}).s.push(x));
  return Object.values(m).sort((a,b)=>b.day.localeCompare(a.day))}
 // Progression: alle Sätze am oberen Ende → mehr Gewicht
+// Schrittweite: kleine Isolationsübungen steigen in 2,5-kg-Schritten, große Maschinen in 5 kg
+const ISO=new Set(['lateral_raise','biceps_curl_machine','triceps_machine','triceps_pushdown','reverse_fly','butterfly','cable_fly','calf_raise','cable_curl','db_curl','hammer_curl','overhead_triceps','face_pull']);
+const stp=x=>+x.step>0&&+x.step<=2.5?+x.step:ISO.has(x.id)?2.5:+x.step;
+// Progression (doppelte Progression): Gewicht steigt erst, wenn mindestens 2 Sätze mit dem höchsten Gewicht
+// das obere Ende des Wiederholungsbereichs schaffen. Liegen alle Sätze unter dem unteren Wert: eine Stufe weniger.
 function sug(x){const l=sess(x.id)[0];if(!l)return{w:'',t:'Noch keine Daten – starte leicht.'};
- const w=Math.max(...l.s.map(y=>+y.weight||0)),up=l.s.every(y=>y.reps>=rr(x)[1]),nw=up?w+ +x.step:w,kg=v=>v?f(v)+' kg':'Körpergewicht';
- return{w:nw,t:`Letztes Mal: ${l.s.map(y=>y.reps).join('/')} Wdh @ ${kg(w)} → ${up&&x.step>0?'heute '+kg(nw):'halten, Ziel '+rr(x)[1]+' Wdh'}`}}
-// Belastung der letzten 3 Tage pro Muskelgruppe (Sätze + Aktivitäten)
+ const[lo,hi]=rr(x),st=stp(x),kg=v=>v?f(v)+' kg':'Körpergewicht',w=Math.max(...l.s.map(y=>+y.weight||0)),top=l.s.filter(y=>(+y.weight||0)==w),
+  head=`Letztes Mal: ${l.s.map(y=>y.reps).join('/')} Wdh @ ${kg(w)} → `;
+ if(st==0)return{w,t:head+(l.s.every(y=>y.reps>=hi)?'Ziel erreicht: mehr Sätze oder schwerere Variante':'halten, Ziel '+hi+' Wdh')};
+ if(top.length>=2&&top.every(y=>y.reps>=hi))return{w:w+st,t:head+'heute '+kg(w+st)};
+ if(w>0&&l.s.every(y=>y.reps<lo)){const nw=Math.max(0,w-st);return{w:nw,t:head+`heute weniger: ${kg(nw)} (alle Sätze unter ${lo} Wdh)`}}
+ return{w,t:head+'halten, Ziel '+hi+' Wdh'+(top.length<2&&top[0]?.reps>=hi?' (mindestens 2 Sätze am Ziel nötig)':'')}}
 const IND={Rücken:{Bizeps:.5,Unterarme:.5},Brust:{Trizeps:.5,Schultern:.3},Schultern:{Trizeps:.5}},SMALL=['Bizeps','Trizeps','Schultern','Rumpf','Unterarme'];
 const ago=d=>{const n=Math.round((new Date(S.today)-new Date(d))/864e5);return n<=0?'heute':n==1?'gestern':'vor '+n+' Tagen'};
 function loadInfo(){const L=Object.fromEntries(G.map(g=>[g,{v:0,last:''}])),m=Object.fromEntries(S.ex.map(e=>[e.id,e.muscle]));
