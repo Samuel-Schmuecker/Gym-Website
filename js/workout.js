@@ -1,5 +1,4 @@
-import { sb, $, S, G, ACT, GOALS, EXPL, STY, WD, f, esc, opts, dow, wd, load, persist, render } from './state.js';
-
+import { sb, $, S, G, ACT, GOALS, EXPL, STY, WD, ds, f, esc, opts, dow, wd, load, persist, render } from './state.js';
 // letzte Einheiten einer Übung (neueste zuerst)
 export function sess(id) {
   const m = {};
@@ -43,6 +42,111 @@ export function loadInfo() {
   return Object.fromEntries(G.map(g => { const v = L[g].v, sm = SMALL.includes(g); return [g, { stufe: v < (sm ? 3 : 5) ? 'frisch' : v < (sm ? 6 : 10) ? 'mittel' : 'hoch', sätze: Math.round(v * 10) / 10, zuletzt: L[g].last ? ago(L[g].last) : 'nie' }]; }));
 }
 
+const PATTERNS = [
+  { id: 'zug', label: 'Zug' },
+  { id: 'druck', label: 'Druck' },
+  { id: 'knie_quad', label: 'Knie / Quad' },
+  { id: 'huefte_ham', label: 'Hüfte / Beinbeuger' },
+  { id: 'rumpf_griff', label: 'Rumpf / Griff' }
+];
+
+const PATTERN_BY_EX = {
+  lat_pulldown: { zug: 1 }, pulldown: { zug: 1 }, pull_up: { zug: 1 }, chin_up: { zug: 1 },
+  seated_row: { zug: 1 }, cable_row: { zug: 1 }, machine_row: { zug: 1 }, row: { zug: 1 }, tbar_row: { zug: 1 },
+  face_pull: { zug: .7 }, reverse_fly: { zug: .7 },
+  biceps_curl_machine: { zug: .5 }, cable_curl: { zug: .5 }, db_curl: { zug: .5 }, hammer_curl: { zug: .5, rumpf_griff: .3 },
+  chest_press: { druck: 1 }, bench_press: { druck: 1 }, incline_press: { druck: 1 }, db_press: { druck: 1 },
+  push_up: { druck: 1 }, dips: { druck: 1 }, shoulder_press: { druck: 1 }, overhead_press: { druck: 1 },
+  butterfly: { druck: .7 }, cable_fly: { druck: .7 }, lateral_raise: { druck: .5 },
+  triceps_machine: { druck: .5 }, triceps_pushdown: { druck: .5 }, overhead_triceps: { druck: .5 },
+  leg_press: { knie_quad: 1 }, squat: { knie_quad: 1, rumpf_griff: .3 }, goblet_squat: { knie_quad: 1 },
+  hack_squat: { knie_quad: 1 }, lunges: { knie_quad: 1, huefte_ham: .3 }, split_squat: { knie_quad: 1 },
+  leg_extension: { knie_quad: 1 }, calf_raise: { knie_quad: .4 },
+  rdl: { huefte_ham: 1, rumpf_griff: .4 }, deadlift: { huefte_ham: 1, rumpf_griff: .5 },
+  hip_thrust: { huefte_ham: 1 }, glute_bridge: { huefte_ham: 1 },
+  leg_curl: { huefte_ham: 1 }, seated_leg_curl: { huefte_ham: 1 }, lying_leg_curl: { huefte_ham: 1 },
+  back_extension: { huefte_ham: .7, rumpf_griff: .5 },
+  plank: { rumpf_griff: 1 }, crunch: { rumpf_griff: 1 }, cable_crunch: { rumpf_griff: 1 },
+  ab_wheel: { rumpf_griff: 1 }, hanging_leg_raise: { rumpf_griff: 1 }, leg_raise: { rumpf_griff: 1 },
+  russian_twist: { rumpf_griff: 1 }, farmers_walk: { rumpf_griff: 1 }, wrist_curl: { rumpf_griff: 1 }, dead_hang: { rumpf_griff: 1 }
+};
+
+const ACT_PAT = {
+  Bouldern: { zug: 2.5, rumpf_griff: 3 },
+  Ski: { knie_quad: 3, huefte_ham: 1.5, rumpf_griff: 1 },
+  Laufen: { knie_quad: 1.5, huefte_ham: 1.5 },
+  Sonstiges: {}
+};
+
+function exPattern(x) {
+  if (x?.id && PATTERN_BY_EX[x.id]) return PATTERN_BY_EX[x.id];
+  const name = String(x?.name || '').toLowerCase(), muscle = x?.muscle || '';
+  if (muscle == 'Rücken') return /strecker|hyper/i.test(name) ? { huefte_ham: .7, rumpf_griff: .5 } : { zug: 1 };
+  if (muscle == 'Brust') return { druck: /fly|butter/i.test(name) ? .7 : 1 };
+  if (muscle == 'Schultern') return /reverse|hinter|face/i.test(name) ? { zug: .7 } : { druck: /drück|press/i.test(name) ? 1 : .5 };
+  if (muscle == 'Bizeps') return { zug: .5 };
+  if (muscle == 'Trizeps') return { druck: .5 };
+  if (muscle == 'Unterarme' || muscle == 'Rumpf') return { rumpf_griff: 1 };
+  if (muscle == 'Beine') {
+    if (/beuger|curl|rdl|rumän|kreuz|hip|glute|thrust|brücke/i.test(name)) return { huefte_ham: 1 };
+    if (/strecker|extens|squat|beuge|press|lunge|ausfall|split|hack/i.test(name)) return { knie_quad: 1 };
+    if (/waden|calf/i.test(name)) return { knie_quad: .4 };
+    return { knie_quad: .5, huefte_ham: .5 };
+  }
+  return {};
+}
+
+export function patternBalance(days = 10) {
+  const baseMs = new Date((S.today || ds(Date.now())) + 'T12:00:00').getTime();
+  const c7 = ds(baseMs - 6 * 864e5), c10 = ds(baseMs - 9 * 864e5);
+  const exMap = Object.fromEntries(S.ex.map(e => [e.id, e]));
+  const acc = Object.fromEntries(PATTERNS.map(p => [p.id, { s7: 0, s10: 0, d10: new Set() }]));
+  const add = (pat, w, d) => {
+    if (!acc[pat] || w <= 0 || !d) return;
+    if (d >= c10) { acc[pat].s10 += w; acc[pat].d10.add(d); }
+    if (d >= c7) acc[pat].s7 += w;
+  };
+
+  S.sets.forEach(s => {
+    const d = s.workouts?.day || '';
+    if (d < c10) return;
+    const pat = exPattern(exMap[s.exercise_id] || { id: s.exercise_id, name: s.exercise_id, muscle: '' });
+    Object.entries(pat).forEach(([k, w]) => add(k, w, d));
+  });
+
+  S.acts.forEach(a => {
+    if (!a.day || a.day < c10) return;
+    const scale = (+a.intensity || 5) / 5;
+    Object.entries(ACT_PAT[a.type] || {}).forEach(([k, w]) => add(k, w * scale, a.day));
+  });
+
+  const minOk = days <= 7 ? 3 : 4, maxOk = days <= 7 ? 14 : 18;
+  return Object.fromEntries(PATTERNS.map(p => {
+    const r = acc[p.id];
+    const sets7 = Math.round(r.s7 * 10) / 10;
+    const sets10 = Math.round(r.s10 * 10) / 10;
+    const val = days <= 7 ? sets7 : sets10;
+    const status = val < .5 ? 'fehlt' : val < minOk ? 'niedrig' : val <= maxOk ? 'ok' : 'hoch';
+    return [p.id, { label: p.label, sets7, sets10, days10: r.d10.size, status }];
+  }));
+}
+
+function patternBar() {
+  const b = patternBalance(10);
+  const cls = s => s == 'ok' ? 'ok' : s == 'niedrig' || s == 'hoch' ? 'mid' : 'hot';
+  const miss10 = PATTERNS.filter(p => b[p.id].status == 'fehlt').map(p => p.label);
+  const miss7 = PATTERNS.filter(p => b[p.id].sets7 < .5 && b[p.id].status != 'fehlt').map(p => p.label);
+  const hint = miss10.length
+    ? `10-Tage-Check: ${esc(miss10.join(', '))} noch nicht dabei.`
+    : miss7.length
+      ? `7-Tage-Check: ${esc(miss7.join(', '))} in den letzten 7 Tagen noch nicht dabei.`
+      : 'Alle 5 Basismuster in den letzten 7–10 Tagen abgedeckt.';
+  return `<div class="card hero-full"><span class=kicker>Basismuster-Check (10 Tage)</span><div class=pills>${PATTERNS.map(p => {
+    const v = b[p.id];
+    return `<span class="pill ${cls(v.status)}">${esc(p.label)} · ${f(v.sets10)}</span>`;
+  }).join('')}</div><p class=n style="margin-top:8px">${hint}</p></div>`;
+}
+
 const o = (l, v) => l.map(x => `<option ${x == v ? 'selected' : ''}>${x}</option>`).join('');
 
 export function heute() {
@@ -59,6 +163,7 @@ export function heute() {
   </div></div>`;
   return `${dayNote()}<div class=bento>${readyCard}<div class="card glass" id=bodyBox>${bodyHtml()}</div></div>
  <h2>Belastung der letzten 3 Tage</h2><div class=tiles>${G.map(g => { const i = L[g], c = i.stufe == 'frisch' ? 'a' : i.stufe == 'mittel' ? 'b' : 'd'; return `<div class="tile ${c}"><b>${g}</b><span>${i.stufe}</span><small>${i.zuletzt == 'nie' ? '–' : i.zuletzt}</small></div>`; }).join('')}</div>
+ ${patternBar()}
  <div class=bento><div class=card><span class=kicker>Muskelkater <small>0 keiner – 3 stark</small></span><div class=g2>${G.map(g => `<label>${g}<select id="sk_${g}" onchange="skchg('${g}',this.value)">${o([0, 1, 2, 3], sk[g] || 0)}</select></label>`).join('')}</div></div>
  <div><div class=card><span class=kicker>Tagesform & Zeit</span><label>Energie<select id=en>${o(['gut', 'mittel', 'schlecht'], S.chk.energy)}</select></label>
  <label>Zeit (Min)<input id=tm type=number value=${S.set.minutes}></label></div>
@@ -84,6 +189,7 @@ export async function ai() {
   const { data, error } = await sb.functions.invoke('plan', {
     body: {
       soreness: so, energy: en, minutes: +$('#tm').value || 60, days_per_week: S.set.days, settings: setPayload(), load: loadInfo(),
+      pattern_balance: { d7: patternBalance(7), d10: patternBalance(10) },
       activities: S.acts.filter(a => a.day >= S.d7), last, exercises: S.ex.filter(x => okEx(x.id)).map(x => ({ id: x.id, name: x.name, muscle: x.muscle }))
     }
   });
