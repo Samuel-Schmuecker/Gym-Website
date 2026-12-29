@@ -38,19 +38,23 @@ export function essenLog() {
   const diff = t.target - Math.round(sum.k);
   const diffTxt = diff >= 0 ? `noch ${kfmt(diff)} kcal bis zum Ziel` : `${kfmt(-diff)} kcal über dem Ziel`;
   const pct = (v, m) => Math.min(100, Math.max(0, Math.round(v / (m || 1) * 100)));
+  const kp = pct(sum.k, t.target), off = (226.2 * (1 - kp / 100)).toFixed(1);
 
-  const ov = `<div class=card><div class=fline><div><small>Heute gegessen</small><b>${kfmt(sum.k)} / ${kfmt(t.target)} kcal</b></div><small>${esc(t.n.goal == 'aufbau' ? 'Aufbau' : t.n.goal == 'abnehmen' ? 'Abnehmen' : 'Halten')}</small></div>
- <p class=n>${diffTxt}</p><div class=bar><i style="width:${pct(sum.k, t.target)}%"></i></div>
- <div class=mrow>
-  <div class=mcol><small>Protein</small><strong>${nf(sum.p)} / ${t.p} g</strong><div class="bar thin"><i style="width:${pct(sum.p, t.p)}%"></i></div></div>
-  <div class=mcol><small>Carbs</small><strong>${nf(sum.c)} / ${t.c} g</strong><div class="bar thin"><i style="width:${pct(sum.c, t.c)}%"></i></div></div>
-  <div class=mcol><small>Fett</small><strong>${nf(sum.f)} / ${t.fa} g</strong><div class="bar thin"><i style="width:${pct(sum.f, t.fa)}%"></i></div></div>
+  const ov = `<div class="card glass hero-full"><div class=hero-row>
+  <div class=ring><svg viewBox="0 0 88 88"><circle class=trk cx=44 cy=44 r=36/><circle class=prg cx=44 cy=44 r=36 stroke-dasharray="226.2" stroke-dashoffset="${off}"/></svg><div class=ring-c><b>${kp}%</b><small>kcal</small></div></div>
+  <div style="flex:1"><div class=fline><div><small>Heute gegessen</small><br><b>${kfmt(sum.k)} / ${kfmt(t.target)} kcal</b></div><span class=pill>${esc(t.n.goal == 'aufbau' ? 'Aufbau' : t.n.goal == 'abnehmen' ? 'Abnehmen' : 'Halten')}</span></div>
+  <p class=n>${diffTxt}</p>
+  <div class=mrow>
+   <div class=mcol><small>Protein</small><strong>${nf(sum.p)} / ${t.p} g</strong><div class="bar thin"><i style="width:${pct(sum.p, t.p)}%"></i></div></div>
+   <div class=mcol><small>Carbs</small><strong>${nf(sum.c)} / ${t.c} g</strong><div class="bar thin"><i style="width:${pct(sum.c, t.c)}%"></i></div></div>
+   <div class=mcol><small>Fett</small><strong>${nf(sum.f)} / ${t.fa} g</strong><div class="bar thin"><i style="width:${pct(sum.f, t.fa)}%"></i></div></div>
+  </div></div>
  </div></div>`;
 
-  const favCard = `<h2>Favoriten</h2><div class=card>${S.favs.length ? S.favs.map(m => `<div style="padding:8px 0;border-bottom:1px solid var(--line)">
+  const favCard = `<div class=card><span class=kicker>Favoriten</span>${S.favs.length ? S.favs.map(m => `<div style="padding:8px 0;border-bottom:1px solid var(--line)">
   <div class=fline><div><strong>${esc(m.title)}</strong><p class=n style="margin:2px 0">${m.kcal} kcal · ${nf(m.protein_g)} g P · ${nf(m.carbs_g)} g K · ${nf(m.fat_g)} g F</p></div><button class="g warn mini" onclick="delFav(${m.id})">Löschen</button></div>
   <div class=rowb>${[0.5, 1, 1.5, 2].map(q => `<button class="g mini" onclick="$('#favF_${m.id}').value='${q}'">${f(q)}×</button>`).join('')}<input id="favF_${m.id}" type=number step="0.25" min="0.25" value="1" style="width:74px;margin:0;padding:6px 8px"><button class=mini onclick="addFav(${m.id})">+ Eintragen</button></div>
- </div>`).join('') : '<p class=n>Noch keine Favoriten gespeichert. Speichere unten ein Gericht als Favorit.</p>'}</div>`;
+ </div>`).join('') : '<p class=n>Noch keine Favoriten gespeichert. Speichere ein Gericht als Favorit.</p>'}</div>`;
 
   const d = S.aiDraft;
   const aiDraftHtml = d ? `<div id=aiBox style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">
@@ -63,7 +67,7 @@ export function essenLog() {
   <div class=two><button onclick="saveAiFood()">Übernehmen</button><button class=g onclick="clearAiDraft()">Verwerfen</button></div>
  </div>` : '';
 
-  const aiCard = `<h2>KI-Schätzung</h2><div class=card>
+  const aiCard = `<div class=card><span class=kicker>KI-Schätzung</span>
   <textarea id=aiTxt rows=2 placeholder="z. B. 250 g Skyr, 60 g Haferflocken, 1 Banane"></textarea>
   <input id=aiFile type=file accept="image/*" onchange="onMealFile(this)">
   ${S.aiImg ? `<img id=aiPrev class=thumb src="${S.aiImg.url}" alt="Mahlzeit Vorschau">` : ''}
@@ -72,7 +76,7 @@ export function essenLog() {
   ${aiDraftHtml}
  </div>`;
 
-  const manCard = `<h2>Manuell eintragen</h2><details class=card><summary>Eigene Werte eingeben</summary>
+  const manCard = `<details class=card><summary>Manuell eintragen</summary>
   <input id=fTit placeholder="Name (z. B. Shake)" style="margin-top:8px">
   <div class=g3><div><small>kcal *</small><input id=fKc type=number min=0 placeholder="350"></div><div><small>Protein (g)</small><input id=fPr type=number step="0.5" min=0 placeholder="0"></div><div><small>Carbs (g)</small><input id=fCa type=number step="0.5" min=0 placeholder="0"></div></div>
   <div class=g3><div><small>Fett (g)</small><input id=fFa type=number step="0.5" min=0 placeholder="0"></div></div>
@@ -80,13 +84,13 @@ export function essenLog() {
   <button onclick="saveManualFood()">Eintragen</button>
  </details>`;
 
-  const listCard = `<h2>Heutige Einträge (${todayFoods.length})</h2>${todayFoods.length ? todayFoods.map(x => `<div class=card>
+  const listCard = `<div><h2>Heutige Einträge (${todayFoods.length})</h2>${todayFoods.length ? todayFoods.map(x => `<div class=card>
   <div class=fline><div><strong>${esc(x.title)}</strong> <span class=src>${SRC_LB[x.source] || esc(x.source)}</span>
   <p class=n>${x.kcal} kcal · ${nf(x.protein_g)} g P · ${nf(x.carbs_g)} g K · ${nf(x.fat_g)} g F</p></div>
   <div class=rowb style="margin:0"><button class="g mini" onclick="makeFavFromEntry(${x.id})" title="Als Favorit speichern">☆ Favorit</button><button class="g warn mini" onclick="delFood(${x.id})">Löschen</button></div></div>
- </div>`).join('') : '<p class=n>Heute noch keine Einträge.</p>'}`;
+ </div>`).join('') : '<p class=n>Heute noch keine Einträge.</p>'}</div>`;
 
-  return ov + favCard + aiCard + manCard + listCard;
+  return ov + `<div class=bento>${favCard}${aiCard}</div><div class=bento>${manCard}${listCard}</div>`;
 }
 
 export async function addFood(row, alsoFav) {
@@ -213,13 +217,16 @@ export function weightChart() {
   const W = 340, H = 116, padL = 38, padR = 10, padT = 12, padB = 18;
   const xy = pts.map((p, i) => [padL + i * (W - padL - padR) / (pts.length - 1), padT + (1 - (p.w - lo) / sp) * (H - padT - padB)]);
   const poly = xy.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = `${xy[0][0].toFixed(1)},${H - padB} ${poly} ${xy[xy.length - 1][0].toFixed(1)},${H - padB}`;
   return `<svg class=wsvg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf">
+  <defs><linearGradient id="wg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity=".35"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></linearGradient></defs>
   <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--line)"/>
   <line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" stroke="var(--line)"/>
   <text x="${padL - 4}" y="${padT + 4}" text-anchor="end" font-size="10" fill="var(--mut)">${f(hi.toFixed(1))}</text>
   <text x="${padL - 4}" y="${H - padB + 3}" text-anchor="end" font-size="10" fill="var(--mut)">${f(lo.toFixed(1))}</text>
   <text x="${padL}" y="${H - 3}" font-size="10" fill="var(--mut)">${pts[0].day.slice(8)}.${pts[0].day.slice(5, 7)}.</text>
   <text x="${W - padR}" y="${H - 3}" text-anchor="end" font-size="10" fill="var(--mut)">${pts[pts.length - 1].day.slice(8)}.${pts[pts.length - 1].day.slice(5, 7)}.</text>
+  <polygon points="${area}" fill="url(#wg)"/>
   <polyline fill="none" stroke="var(--ac)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${poly}"/>
   ${xy.map(([x, y]) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.2" fill="var(--ac)"/>`).join('')}
  </svg>`;
@@ -227,23 +234,23 @@ export function weightChart() {
 
 export function essenGew() {
   const w7 = avgWeight7(), latest = S.weights[0], t = nutTarget(), n = t.n;
-  const summary = `<div class=card><small>7-Tage-Durchschnitt</small><b class=bigw>${w7 != null ? f(w7.toFixed(1)) + ' kg' : '–'}</b>
+  const summary = `<div class="card glass"><span class=kicker>7-Tage-Durchschnitt</span><b class=bigw>${w7 != null ? f(w7.toFixed(1)) + ' kg' : '–'}</b>
   <p class=n>${latest ? `Letzter Wert: ${f(r1(latest.weight_kg))} kg (${wd(latest.day)})` : 'Noch kein Gewicht eingetragen.'}</p>
   ${weightChart()}</div>`;
 
-  const logCard = `<h2>Gewicht eintragen</h2><div class=card>
+  const logCard = `<div class=card><span class=kicker>Gewicht eintragen</span>
   <label>Gewicht (kg)<input id=wKg type=number step="0.1" inputmode="decimal" placeholder="${latest ? latest.weight_kg : '75.0'}"></label>
   <label>Datum<input id=wDay type=date value="${S.today}"></label>
   <input id=wNote placeholder="Notiz (optional, z. B. morgens nüchtern)">
   <button onclick="saveWeight()">Gewicht speichern</button>
  </div>`;
 
-  const listCard = S.weights.length ? `<h2>Letzte Einträge</h2><div class=card>${S.weights.slice(0, 14).map(w => `<div class=fline style="padding:6px 0;border-bottom:1px solid var(--line)">
+  const listCard = S.weights.length ? `<div class=card><span class=kicker>Letzte Einträge</span>${S.weights.slice(0, 14).map(w => `<div class=fline style="padding:6px 0;border-bottom:1px solid var(--line)">
   <div><strong>${f(r1(w.weight_kg))} kg</strong> <small>${wd(w.day)}</small>${w.note ? `<p class=n>${esc(w.note)}</p>` : ''}</div>
   <button class="g warn mini" onclick="delWeight(${w.id})">Löschen</button>
  </div>`).join('')}</div>` : '';
 
-  const profCard = `<h2>Kalorienbedarf & Profil</h2><div class=card>
+  const profCard = `<div class=card><span class=kicker>Kalorienbedarf & Profil</span>
   <p class=n>Berechnung nach Mifflin-St Jeor mit ${esc(t.wSrc)} (${f(t.w)} kg).</p>
   <div class=g3 style="margin:10px 0">
    <div><small>Grundumsatz</small><strong>${kfmt(t.bmr)} kcal</strong></div>
@@ -266,7 +273,7 @@ export function essenGew() {
   <button onclick="saveNutSet()">Profil & Bedarf speichern</button>
  </div>`;
 
-  return summary + logCard + profCard + listCard;
+  return `<div class=bento>${summary}${logCard}</div><div class=bento>${profCard}${listCard}</div>`;
 }
 
 export function onGoalChg(g) {

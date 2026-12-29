@@ -115,7 +115,8 @@ export async function load() {
     S.note = dr.data.note || '';
     S.live = dr.data.live || { wid: null, done: {} };
     S.tags = Array.isArray(S.live.ptags) ? S.live.ptags : Array.isArray(S.live.tags) ? S.live.tags : [];
-    S.live.done = S.live.done || {};
+    const rawDone = S.live.done && typeof S.live.done === 'object' ? S.live.done : {};
+    S.live.done = Object.fromEntries(Object.entries(rawDone).filter(([, v]) => Boolean(v)).map(([k]) => [k, true]));
     if ((S.live.wid || Object.keys(S.live.done).length) && !S.live.on) {
       S.live.on = true;
       S.live.ex = S.plan.map(p => ({ ...p }));

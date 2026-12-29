@@ -47,11 +47,22 @@ const o = (l, v) => l.map(x => `<option ${x == v ? 'selected' : ''}>${x}</option
 
 export function heute() {
   const L = loadInfo(), sk = S.chk.soreness || {};
-  return `${dayNote()}<h2>Auslastung</h2><div class=card id=bodyBox>${bodyHtml()}</div><h2>Belastung der letzten 3 Tage</h2><div class=tiles>${G.map(g => { const i = L[g], c = i.stufe == 'frisch' ? 'a' : i.stufe == 'mittel' ? 'b' : 'd'; return `<div class="tile ${c}"><b>${g}</b><span>${i.stufe}</span><small>${i.zuletzt == 'nie' ? '–' : i.zuletzt}</small></div>`; }).join('')}</div>
- <h2>Muskelkater <small>0 keiner – 3 stark</small></h2><div class="card g2">${G.map(g => `<label>${g}<select id="sk_${g}" onchange="skchg('${g}',this.value)">${o([0, 1, 2, 3], sk[g] || 0)}</select></label>`).join('')}</div>
- <details class=card><summary>Einsteiger-Guide: Muskelkater und RIR</summary><p><strong>Muskelkater:</strong> 0 = ok, normal trainieren. 1 = leicht, diese Gruppe höchstens 2 Sätze. 2–3 = diese Gruppe heute pausieren.</p><p><strong>RIR 2–3</strong> heißt: Beende jeden Satz so, dass du noch 2–3 saubere Wiederholungen im Tank hättest.</p><p>Stechender Schmerz oder Gelenkschmerz ist kein Muskelkater: dann pausieren.</p></details>
- <div class=card><label>Energie<select id=en>${o(['gut', 'mittel', 'schlecht'], S.chk.energy)}</select></label>
+  const fresh = G.filter(g => L[g].stufe == 'frisch').length;
+  const mid = G.filter(g => L[g].stufe == 'mittel').length;
+  const high = G.filter(g => L[g].stufe == 'hoch').length;
+  const ready = Math.round(G.reduce((a, g) => a + (sk[g] >= 2 ? .1 : sk[g] == 1 ? .55 : L[g].stufe == 'frisch' ? 1 : L[g].stufe == 'mittel' ? .65 : .25), 0) / G.length * 100);
+  const off = (226.2 * (1 - ready / 100)).toFixed(1);
+  const readyCard = `<div class="card glass"><span class=kicker>Tages-Readiness</span><div class=hero-row>
+   <div class=ring><svg viewBox="0 0 88 88"><circle class=trk cx=44 cy=44 r=36/><circle class=prg cx=44 cy=44 r=36 stroke-dasharray="226.2" stroke-dashoffset="${off}"/></svg><div class=ring-c><b>${ready}%</b><small>Ready</small></div></div>
+   <div><b>${ready >= 75 ? 'Bereit für Belastung' : ready >= 50 ? 'Moderat belasten' : 'Fokus auf Erholung'}</b><p class=n>${fresh} von ${G.length} Muskelgruppen frisch · Energie: ${esc(S.chk.energy)}</p>
+    <div class=pills><span class="pill ok">${fresh} frisch</span><span class="pill mid">${mid} mittel</span><span class="pill hot">${high} hoch</span></div></div>
+  </div></div>`;
+  return `${dayNote()}<div class=bento>${readyCard}<div class="card glass" id=bodyBox>${bodyHtml()}</div></div>
+ <h2>Belastung der letzten 3 Tage</h2><div class=tiles>${G.map(g => { const i = L[g], c = i.stufe == 'frisch' ? 'a' : i.stufe == 'mittel' ? 'b' : 'd'; return `<div class="tile ${c}"><b>${g}</b><span>${i.stufe}</span><small>${i.zuletzt == 'nie' ? '–' : i.zuletzt}</small></div>`; }).join('')}</div>
+ <div class=bento><div class=card><span class=kicker>Muskelkater <small>0 keiner – 3 stark</small></span><div class=g2>${G.map(g => `<label>${g}<select id="sk_${g}" onchange="skchg('${g}',this.value)">${o([0, 1, 2, 3], sk[g] || 0)}</select></label>`).join('')}</div></div>
+ <div><div class=card><span class=kicker>Tagesform & Zeit</span><label>Energie<select id=en>${o(['gut', 'mittel', 'schlecht'], S.chk.energy)}</select></label>
  <label>Zeit (Min)<input id=tm type=number value=${S.set.minutes}></label></div>
+ <details class=card><summary>Einsteiger-Guide: Muskelkater und RIR</summary><p><strong>Muskelkater:</strong> 0 = ok, normal trainieren. 1 = leicht, diese Gruppe höchstens 2 Sätze. 2–3 = diese Gruppe heute pausieren.</p><p><strong>RIR 2–3</strong> heißt: Beende jeden Satz so, dass du noch 2–3 saubere Wiederholungen im Tank hättest.</p><p>Stechender Schmerz oder Gelenkschmerz ist kein Muskelkater: dann pausieren.</p></details></div></div>
  <button onclick="ai()">Plan für heute vorschlagen</button><p id=msg class=n></p>
  <h2>Aktivität eintragen</h2><div class=card><label>Art<select id=at>${o(Object.keys(ACT))}</select></label>
  <label>Dauer (Min)<input id=am type=number placeholder="optional"></label><label>Anstrengung 1–10<input id=ai type=number min=1 max=10 value=6></label>
@@ -121,17 +132,13 @@ export function setN(i, d) {
   render();
 }
 
-export async function adj(i, d) {
+export function adj(i, d) {
   const p = S.live.ex[i], n = p.sets || 3, k = i + '_' + (n - 1), L = S.live;
   if (d < 0) {
     if (n <= 1) return alert('Mindestens 1 Satz. Zum Löschen der Übung „Übung entfernen“ nutzen.');
-    if (L.done[k]) {
-      if (!confirm('Der letzte Satz ist schon abgehakt und wird gelöscht. Weiter?')) return;
-      const { error } = await sb.from('sets').delete().eq('id', L.done[k]);
-      if (error) return alert(error.message);
-      delete L.done[k];
-      if (L.vals) delete L.vals[k];
-    }
+    if (L.done[k] && !confirm('Der letzte Satz ist schon abgehakt. Trotzdem entfernen?')) return;
+    delete L.done[k];
+    if (L.vals) delete L.vals[k];
   }
   p.sets = Math.min(10, Math.max(1, n + d));
   persist();
@@ -183,7 +190,8 @@ export function aktiv() {
   if (!L.on) return `<div class=card><b>Aus dem Plan</b><p>${S.plan.length ? S.plan.length + ' Übungen im Plan.' : 'Noch kein Plan vorhanden.'}</p>${S.plan.length ? '<button onclick="startPlan()">Plan übernehmen und starten</button>' : '<button class="g" onclick="S.tab=\'heute\';render()">Plan erstellen</button>'}</div><div class=card><b>Frei trainieren</b><p>Training beginnen und die Übungen nach und nach hinzufügen.</p><button class=g onclick="startFree()">Freies Training beginnen</button></div>`;
   const add = addSel('addLive');
   if (!(L.ex || []).length) return `<p class=n>Noch keine Übung im Training. Füge die erste hinzu.</p>` + add + '<button class="g warn" onclick="abort()">Training abbrechen</button>';
-  return `<div class=live><b id=cnt>${Object.keys(L.done).length} von ${nSets()} Sätzen</b><small id=el></small><div class=bar><i id=pb style="width:${Math.round(Object.keys(L.done).length / (nSets() || 1) * 100)}%"></i></div><p id=rest></p></div>` + S.live.ex.map((p, i) => {
+  const doneN = Object.keys(L.done).length, totN = nSets(), pct = Math.round(doneN / (totN || 1) * 100), off = (150.8 * (1 - pct / 100)).toFixed(1);
+  return `<div class=live><div class=live-row><div class="ring sm"><svg viewBox="0 0 60 60"><circle class=trk cx=30 cy=30 r=24/><circle id=rg class=prg cx=30 cy=30 r=24 stroke-dasharray="150.8" stroke-dashoffset="${off}"/></svg><div class=ring-c><b id=rgTxt>${pct}%</b></div></div><div style="flex:1"><div class=fline><b id=cnt>${doneN} von ${totN} Sätzen</b><small id=el></small></div><div class=bar><i id=pb style="width:${pct}%"></i></div><p id=rest></p></div></div></div>` + S.live.ex.map((p, i) => {
     const x = S.ex.find(e => e.id == p.id);
     if (!x) return '';
     const g = sug(x);
@@ -193,42 +201,33 @@ export function aktiv() {
     + add + `<button onclick="finish()">Training beenden</button><button class="g warn" onclick="abort()">Training abbrechen</button>`;
 }
 
-// Satz abhaken = sofort speichern (nochmal tippen = zurücknehmen)
-export async function tick(i, j) {
+// Satz abhaken = nur lokal im Draft vormerken (gespeichert wird erst bei finish())
+export function tick(i, j) {
   const k = i + '_' + j, L = S.live, p = S.live.ex[i], x = S.ex.find(e => e.id == p.id), row = $('#row' + k);
   if (!x || !row) return;
   if (L.done[k]) {
-    await sb.from('sets').delete().eq('id', L.done[k]);
     delete L.done[k];
     row.classList.remove('done');
   } else {
     const w = +$('#w' + k).value || 0, r = +$('#r' + k).value || rr(x)[1];
-    if (!L.wid) {
-      const { data, error } = await sb.from('workouts').insert({ user_id: S.uid, day: S.today }).select().single();
-      if (error) return alert(error.message);
-      L.wid = data.id;
-      L.start = Date.now();
-    }
-    const { data, error } = await sb.from('sets').insert({ user_id: S.uid, workout_id: L.wid, exercise_id: p.id, set_no: j + 1, weight: w, reps: r }).select('id').single();
-    if (error) return alert(error.message);
-    L.done[k] = data.id;
+    L.done[k] = true;
     (L.vals ??= {})[k] = { w, r };
     row.classList.add('done');
     S.rest = Date.now() + (+p.rest_sec || S.set?.rest || 90) * 1e3;
   }
   persist();
-  $('#cnt').textContent = `${Object.keys(L.done).length} von ${nSets()} Sätzen`;
-  $('#pb').style.width = Math.round(Object.keys(L.done).length / (nSets() || 1) * 100) + '%';
+  const doneN = Object.keys(L.done).length, pct = Math.round(doneN / (nSets() || 1) * 100);
+  $('#cnt').textContent = `${doneN} von ${nSets()} Sätzen`;
+  $('#pb').style.width = pct + '%';
+  const rg = $('#rg'), rt = $('#rgTxt');
+  if (rg) rg.style.strokeDashoffset = (150.8 * (1 - pct / 100)).toFixed(1);
+  if (rt) rt.textContent = pct + '%';
 }
 
-// Übung im laufenden Training entfernen (abgehakte Sätze werden gelöscht, Schlüssel rücken nach)
-export async function rmLive(i) {
-  const L = S.live, ks = Object.keys(L.done).filter(k => k.split('_')[0] == i), x = S.ex.find(e => e.id == S.live.ex[i]?.id);
-  if (!confirm(`„${x?.name || 'Übung'}“ entfernen?` + (ks.length ? ` Die ${ks.length} abgehakten Sätze werden gelöscht.` : ''))) return;
-  if (ks.length) {
-    const { error } = await sb.from('sets').delete().in('id', ks.map(k => L.done[k]));
-    if (error) return alert(error.message);
-  }
+// Übung im laufenden Training entfernen (Schlüssel rücken lokal nach)
+export function rmLive(i) {
+  const L = S.live, ks = Object.keys(L.done).filter(k => k.split('_')[0] == i && L.done[k]), x = S.ex.find(e => e.id == S.live.ex[i]?.id);
+  if (!confirm(`„${x?.name || 'Übung'}“ entfernen?` + (ks.length ? ` Die ${ks.length} abgehakten Sätze werden verworfen.` : ''))) return;
   const sh = o => { const r = {}; Object.entries(o || {}).forEach(([k, v]) => { const [a, b] = k.split('_'); if (+a == i) return; r[(+a > i ? +a - 1 : +a) + '_' + b] = v; }); return r; };
   L.done = sh(L.done);
   if (L.vals) L.vals = sh(L.vals);
@@ -238,13 +237,9 @@ export async function rmLive(i) {
 }
 
 // Training abbrechen: betrifft nur Aktiv, der Plan bleibt unberührt
-export async function abort() {
-  const L = S.live, n = Object.keys(L.done).length;
-  if (!confirm(n ? `Training abbrechen? Die ${n} abgehakten Sätze werden gelöscht. Dein Plan bleibt erhalten.` : 'Training abbrechen? Dein Plan bleibt erhalten.')) return;
-  if (L.wid) {
-    const { error } = await sb.from('workouts').delete().eq('id', L.wid);
-    if (error) return alert(error.message);
-  }
+export function abort() {
+  const L = S.live, n = Object.keys(L.done).filter(k => L.done[k]).length;
+  if (!confirm(n ? `Training abbrechen? Die ${n} abgehakten Sätze werden verworfen. Dein Plan bleibt erhalten.` : 'Training abbrechen? Dein Plan bleibt erhalten.')) return;
   S.live = { wid: null, done: {}, on: false, ex: [] };
   S.rest = 0;
   persist();
@@ -262,13 +257,64 @@ export function clearPlan() {
 }
 
 export async function finish() {
+  if (S.finishing) return;
   const L = S.live;
-  if (L.wid && !Object.keys(L.done).length) await sb.from('workouts').delete().eq('id', L.wid);
-  S.live = { wid: null, done: {}, on: false, ex: [] };
-  S.rest = 0;
-  persist();
-  S.tab = 'verlauf';
-  load();
+  const rows = [];
+  (L.ex || []).forEach((p, i) => {
+    const x = S.ex.find(e => e.id == p.id);
+    if (!x) return;
+    const n = p.sets || 3;
+    for (let j = 0; j < n; j++) {
+      const k = i + '_' + j;
+      if (!L.done?.[k]) continue;
+      const v = L.vals?.[k];
+      rows.push({
+        exercise_id: p.id,
+        set_no: j + 1,
+        weight: v ? (+v.w || 0) : (+sug(x).w || 0),
+        reps: v ? (+v.r || rr(x)[1]) : rr(x)[1]
+      });
+    }
+  });
+
+  if (!rows.length) {
+    if (!confirm('Es wurde noch kein Satz abgehakt. Training ohne Speichern beenden?')) return;
+    S.live = { wid: null, done: {}, on: false, ex: [] };
+    S.rest = 0;
+    persist();
+    S.tab = 'verlauf';
+    load();
+    return;
+  }
+
+  S.finishing = true;
+  try {
+    const { data: wData, error: wErr } = await sb
+      .from('workouts')
+      .insert({ user_id: S.uid, day: S.today })
+      .select('id')
+      .single();
+    if (wErr) {
+      alert('Workout konnte nicht gespeichert werden: ' + wErr.message);
+      return;
+    }
+
+    const payload = rows.map(r => ({ user_id: S.uid, workout_id: wData.id, ...r }));
+    const { error: sErr } = await sb.from('sets').insert(payload);
+    if (sErr) {
+      await sb.from('workouts').delete().eq('id', wData.id);
+      alert('Sätze konnten nicht gespeichert werden: ' + sErr.message);
+      return;
+    }
+
+    S.live = { wid: null, done: {}, on: false, ex: [] };
+    S.rest = 0;
+    persist();
+    S.tab = 'verlauf';
+    await load();
+  } finally {
+    S.finishing = false;
+  }
 }
 
 const mus = id => S.ex.find(e => e.id == id)?.muscle;
