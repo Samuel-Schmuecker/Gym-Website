@@ -1,8 +1,43 @@
-import { sb, $, S, DEF_NUT, f, r1, nf, kfmt, esc, opts, wd, load, render, fotView } from './state.js';
+import { sb, $, S, DEF_NUT, ds, f, r1, nf, kfmt, esc, opts, wd, load, render, fotView } from './state.js';
 
 const ACTF = { '1.2': '1,2 – kaum Bewegung', '1.375': '1,38 – leicht aktiv (1–3×)', '1.55': '1,55 – moderat aktiv (3–5×)', '1.725': '1,73 – sehr aktiv (6–7×)', '1.9': '1,9 – extrem aktiv' };
 const NGOAL = { aufbau: 'Aufbau', halten: 'Halten', abnehmen: 'Abnehmen' };
 const SRC_LB = { ai: 'KI', manual: 'Manuell', saved: 'Favorit' };
+
+const pad2 = n => String(n).padStart(2, '0');
+const nowTime = () => { const d = new Date(); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const fmtTime = ts => {
+  if (!ts) return '';
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? '' : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+const entryTs = x => x.logged_at || x.created_at || '';
+const toLoggedIso = (day, time) => {
+  const d = day || S.today;
+  const t = /^\d{2}:\d{2}$/.test(time || '') ? time : nowTime();
+  const dt = new Date(`${d}T${t}:00`);
+  return Number.isNaN(dt.getTime()) ? new Date().toISOString() : dt.toISOString();
+};
+const clampDay = day => {
+  const d = day || S.today;
+  return S.today && d > S.today ? S.today : d;
+};
+
+async function insertFoodDb(payload, loggedIso) {
+  let res = await sb.from('food_entries').insert({ ...payload, logged_at: loggedIso });
+  if (res.error && /logged_at/i.test(res.error.message || '')) {
+    res = await sb.from('food_entries').insert({ ...payload, created_at: loggedIso });
+  }
+  return res;
+}
+
+async function updateFoodDb(id, payload, loggedIso) {
+  let res = await sb.from('food_entries').update({ ...payload, logged_at: loggedIso }).eq('id', id);
+  if (res.error && /logged_at/i.test(res.error.message || '')) {
+    res = await sb.from('food_entries').update({ ...payload, created_at: loggedIso }).eq('id', id);
+  }
+  return res;
+}
 
 export function avgWeight7() {
   const byDay = {};
@@ -28,12 +63,51 @@ export function nutTarget() {
 }
 
 export function essen() {
-  const sub = `<div class=sub><button class="${S.et == 'log' ? 'on' : ''}" onclick="S.et='log';render()">Tageslog</button><button class="${S.et == 'gew' ? 'on' : ''}" onclick="S.et='gew';render()">Gewicht</button><button class="${S.et == 'fot' ? 'on' : ''}" onclick="S.et='fot';render()">Fotos</button></div>`;
-  return sub + (S.et == 'gew' ? essenGew() : S.et == 'fot' ? fotView() : essenLog());
+  const sbBtn = (k, l) => `<button class="${S.et == k ? 'on' : ''}" style="font-size:14px;padding:9px 4px" onclick="S.et='${k}';render()">${l}</button>`;
+  const sub = `<div class=sub>${sbBtn('log', 'Tageslog')}${sbBtn('ver', 'Verlauf')}${sbBtn('gew', 'Gewicht')}${sbBtn('fot', 'Fotos')}</div>`;
+  return sub + (S.et == 'ver' ? essenVer() : S.et == 'gew' ? essenGew() : S.et == 'fot' ? fotView() : essenLog());
+}
+
+function renderFoodRow(x) {
+  if (S.editFoodId == x.id) {
+    const tm = fmtTime(entryTs(x)) || nowTime();
+    return `<div class=card>
+      <span class=kicker>Eintrag bearbeiten</span>
+      <input id="eTit_${x.id}" placeholder="Name" value="${esc(x.title)}">
+      <div class=two>
+        <div><small>Datum</small><input id="eDay_${x.id}" type=date max="${S.today}" value="${x.day || S.today}"></div>
+        <div><small>Uhrzeit</small><input id="eTime_${x.id}" type=time value="${tm}"></div>
+      </div>
+      <div class=g3>
+        <div><small>kcal *</small><input id="eKc_${x.id}" type=number min=0 value="${x.kcal}"></div>
+        <div><small>Protein (g)</small><input id="ePr_${x.id}" type=number step="0.5" min=0 value="${x.protein_g || 0}"></div>
+        <div><small>Carbs (g)</small><input id="eCa_${x.id}" type=number step="0.5" min=0 value="${x.carbs_g || 0}"></div>
+      </div>
+      <div class=g3><div><small>Fett (g)</small><input id="eFa_${x.id}" type=number step="0.5" min=0 value="${x.fat_g || 0}"></div></div>
+      <div class=two><button onclick="saveEditFood(${x.id})">Speichern</button><button class=g onclick="cancelEditFood()">Abbrechen</button></div>
+    </div>`;
+  }
+  const tm = fmtTime(entryTs(x));
+  return `<div class=card>
+    <div class=fline>
+      <div>
+        <strong>${esc(x.title)}</strong> <span class=src>${SRC_LB[x.source] || esc(x.source)}</span>${tm ? ` <small>${tm}</small>` : ''}
+        <p class=n>${x.kcal} kcal · ${nf(x.protein_g)} g P · ${nf(x.carbs_g)} g K · ${nf(x.fat_g)} g F</p>
+      </div>
+      <div class=rowb style="margin:0">
+        <button class="g mini" onclick="startEditFood(${x.id})">Bearbeiten</button>
+        <button class="g mini" onclick="makeFavFromEntry(${x.id})" title="Als Favorit speichern">☆ Favorit</button>
+        <button class="g warn mini" onclick="delFood(${x.id})">Löschen</button>
+      </div>
+    </div>
+  </div>`;
 }
 
 export function essenLog() {
-  const t = nutTarget(), todayFoods = S.foods.filter(x => x.day == S.today);
+  const t = nutTarget(), tmNow = nowTime();
+  const todayFoods = S.foods
+    .filter(x => x.day == S.today)
+    .sort((a, b) => entryTs(a).localeCompare(entryTs(b)) || a.id - b.id);
   const sum = todayFoods.reduce((a, x) => ({ k: a.k + (+x.kcal || 0), p: a.p + (+x.protein_g || 0), c: a.c + (+x.carbs_g || 0), f: a.f + (+x.fat_g || 0) }), { k: 0, p: 0, c: 0, f: 0 });
   const diff = t.target - Math.round(sum.k);
   const diffTxt = diff >= 0 ? `noch ${kfmt(diff)} kcal bis zum Ziel` : `${kfmt(-diff)} kcal über dem Ziel`;
@@ -61,6 +135,10 @@ export function essenLog() {
   <b>Entwurf prüfen & anpassen</b> <span class=src>Sicherheit: ${esc(d.confidence)}</span>
   ${d.note ? `<p class=n>${esc(d.note)}</p>` : ''}
   <input id=dTit placeholder="Name der Mahlzeit" value="${esc(d.title)}">
+  <div class=two>
+    <div><small>Datum</small><input id=dDay type=date max="${S.today}" value="${S.today}"></div>
+    <div><small>Uhrzeit</small><input id=dTime type=time value="${tmNow}"></div>
+  </div>
   <div class=g3><div><small>kcal</small><input id=dKc type=number min=0 value="${d.kcal}"></div><div><small>Protein (g)</small><input id=dPr type=number step="0.5" min=0 value="${d.protein_g}"></div><div><small>Carbs (g)</small><input id=dCa type=number step="0.5" min=0 value="${d.carbs_g}"></div></div>
   <div class=g3><div><small>Fett (g)</small><input id=dFa type=number step="0.5" min=0 value="${d.fat_g}"></div></div>
   <label class=chk><input id=dFav type=checkbox><span>Auch als Favorit speichern</span></label>
@@ -78,33 +156,115 @@ export function essenLog() {
 
   const manCard = `<details class=card><summary>Manuell eintragen</summary>
   <input id=fTit placeholder="Name (z. B. Shake)" style="margin-top:8px">
+  <div class=two>
+    <div><small>Datum</small><input id=fDay type=date max="${S.today}" value="${S.today}"></div>
+    <div><small>Uhrzeit</small><input id=fTime type=time value="${tmNow}"></div>
+  </div>
   <div class=g3><div><small>kcal *</small><input id=fKc type=number min=0 placeholder="350"></div><div><small>Protein (g)</small><input id=fPr type=number step="0.5" min=0 placeholder="0"></div><div><small>Carbs (g)</small><input id=fCa type=number step="0.5" min=0 placeholder="0"></div></div>
   <div class=g3><div><small>Fett (g)</small><input id=fFa type=number step="0.5" min=0 placeholder="0"></div></div>
   <label class=chk><input id=fFav type=checkbox><span>Auch als Favorit speichern</span></label>
   <button onclick="saveManualFood()">Eintragen</button>
  </details>`;
 
-  const listCard = `<div><h2>Heutige Einträge (${todayFoods.length})</h2>${todayFoods.length ? todayFoods.map(x => `<div class=card>
-  <div class=fline><div><strong>${esc(x.title)}</strong> <span class=src>${SRC_LB[x.source] || esc(x.source)}</span>
-  <p class=n>${x.kcal} kcal · ${nf(x.protein_g)} g P · ${nf(x.carbs_g)} g K · ${nf(x.fat_g)} g F</p></div>
-  <div class=rowb style="margin:0"><button class="g mini" onclick="makeFavFromEntry(${x.id})" title="Als Favorit speichern">☆ Favorit</button><button class="g warn mini" onclick="delFood(${x.id})">Löschen</button></div></div>
- </div>`).join('') : '<p class=n>Heute noch keine Einträge.</p>'}</div>`;
+  const listCard = `<div><div class=fline style="align-items:center"><h2 style="margin:0">Heutige Einträge (${todayFoods.length})</h2><button class="g mini" onclick="S.et='ver';render()">Verlauf →</button></div>${todayFoods.length ? todayFoods.map(renderFoodRow).join('') : '<p class=n>Heute noch keine Einträge.</p>'}</div>`;
 
   return ov + `<div class=bento>${favCard}${aiCard}</div><div class=bento>${manCard}${listCard}</div>`;
 }
 
+function essenVerList() {
+  const range = S.foodRange || '7';
+  const q = (S.foodQ || '').trim().toLowerCase();
+  const baseMs = new Date((S.today || ds(Date.now())) + 'T12:00:00').getTime();
+  const cutoff = range == '7' ? ds(baseMs - 6 * 864e5) : range == '30' ? ds(baseMs - 29 * 864e5) : '';
+  const filtered = S.foods.filter(x => (!cutoff || x.day >= cutoff) && (!q || String(x.title || '').toLowerCase().includes(q)));
+  if (!filtered.length) return '<p class=n>Keine Einträge für diesen Filter gefunden.</p>';
+
+  const byDay = {};
+  filtered.forEach(x => (byDay[x.day] ??= []).push(x));
+  const days = Object.keys(byDay).sort().reverse();
+  const t = nutTarget();
+  S.openDays ??= {};
+
+  return days.map((d, idx) => {
+    const items = byDay[d].sort((a, b) => entryTs(a).localeCompare(entryTs(b)) || a.id - b.id);
+    const sum = items.reduce((a, x) => ({ k: a.k + (+x.kcal || 0), p: a.p + (+x.protein_g || 0), c: a.c + (+x.carbs_g || 0), f: a.f + (+x.fat_g || 0) }), { k: 0, p: 0, c: 0, f: 0 });
+    const diff = t.target - Math.round(sum.k);
+    const diffTxt = diff >= 0 ? `noch ${kfmt(diff)} kcal` : `+${kfmt(-diff)} kcal über Ziel`;
+    const isOpen = S.openDays[d] !== undefined ? S.openDays[d] : idx === 0;
+    return `<details class="card hero-full" ${isOpen ? 'open' : ''} ontoggle="tgFoodDay('${d}',this.open)">
+      <summary>
+        <div class=fline>
+          <div><strong>${wd(d)}</strong> <small>(${items.length} ${items.length == 1 ? 'Eintrag' : 'Einträge'})</small></div>
+          <span>${kfmt(sum.k)} / ${kfmt(t.target)} kcal</span>
+        </div>
+        <p class=n style="font-weight:400;margin:2px 0 0">${diffTxt} · ${nf(sum.p)} g P · ${nf(sum.c)} g K · ${nf(sum.f)} g F</p>
+      </summary>
+      <div style="margin-top:10px">${items.map(renderFoodRow).join('')}</div>
+    </details>`;
+  }).join('');
+}
+
+export function essenVer() {
+  const range = S.foodRange || '7';
+  const chip = (k, l) => `<button class="chip ${range == k ? 'on' : ''}" onclick="setFoodRange('${k}')">${l}</button>`;
+  return `<div class="card hero-full">
+    <span class=kicker>Kalorien-Verlauf</span>
+    <div class=chips>${chip('7', '7 Tage')}${chip('30', '30 Tage')}${chip('all', 'Alle')}</div>
+    <input id=fSearch type=search placeholder="Mahlzeit suchen …" value="${esc(S.foodQ || '')}" oninput="onFoodSearch(this.value)">
+  </div>
+  <div id=fHistList class=hero-full>${essenVerList()}</div>`;
+}
+
+export function setFoodRange(r) { S.foodRange = r; render(); }
+export function onFoodSearch(q) { S.foodQ = q; const el = $('#fHistList'); if (el) el.innerHTML = essenVerList(); }
+export function tgFoodDay(d, open) { (S.openDays ??= {})[d] = !!open; }
+
+export function startEditFood(id) {
+  const x = S.foods.find(e => e.id == id);
+  if (x?.day) (S.openDays ??= {})[x.day] = true;
+  S.editFoodId = id;
+  render();
+}
+
+export function cancelEditFood() { S.editFoodId = null; render(); }
+
+export async function saveEditFood(id) {
+  const title = $('#eTit_' + id)?.value.trim();
+  const kcal = +$('#eKc_' + id)?.value;
+  if (!title || !Number.isFinite(kcal) || kcal < 0) return alert('Bitte Name und gültige kcal angeben.');
+  const day = clampDay($('#eDay_' + id)?.value);
+  const time = $('#eTime_' + id)?.value || nowTime();
+  const payload = {
+    day,
+    title,
+    kcal: Math.max(0, Math.round(kcal)),
+    protein_g: r1($('#ePr_' + id)?.value),
+    carbs_g: r1($('#eCa_' + id)?.value),
+    fat_g: r1($('#eFa_' + id)?.value)
+  };
+  const { error } = await updateFoodDb(id, payload, toLoggedIso(day, time));
+  if (error) return alert(error.message);
+  S.editFoodId = null;
+  (S.openDays ??= {})[day] = true;
+  load();
+}
+
 export async function addFood(row, alsoFav) {
-  const { error } = await sb.from('food_entries').insert({
+  const day = clampDay(row.day);
+  const loggedIso = toLoggedIso(day, row.time);
+  const payload = {
     user_id: S.uid,
-    day: S.today,
+    day,
     title: row.title,
     kcal: Math.max(0, Math.round(+row.kcal || 0)),
     protein_g: r1(row.protein_g),
     carbs_g: r1(row.carbs_g),
     fat_g: r1(row.fat_g),
     source: row.source
-  });
+  };
+  const { error } = await insertFoodDb(payload, loggedIso);
   if (error) return alert(error.message);
+  (S.openDays ??= {})[day] = true;
   if (alsoFav) {
     const { error: fe } = await sb.from('saved_meals').insert({
       user_id: S.uid,
@@ -123,7 +283,7 @@ export async function addFav(id) {
   const m = S.favs.find(x => x.id == id);
   if (!m) return;
   const q = Math.max(0.1, Math.min(10, +$('#favF_' + id)?.value || 1));
-  const ok = await addFood({ title: q == 1 ? m.title : `${m.title} (${f(q)}×)`, kcal: m.kcal * q, protein_g: m.protein_g * q, carbs_g: m.carbs_g * q, fat_g: m.fat_g * q, source: 'saved' }, false);
+  const ok = await addFood({ title: q == 1 ? m.title : `${m.title} (${f(q)}×)`, kcal: m.kcal * q, protein_g: m.protein_g * q, carbs_g: m.carbs_g * q, fat_g: m.fat_g * q, source: 'saved', day: S.today, time: nowTime() }, false);
   if (ok) load();
 }
 
@@ -146,13 +306,15 @@ export async function makeFavFromEntry(id) {
 export async function delFood(id) {
   const { error } = await sb.from('food_entries').delete().eq('id', id);
   if (error) return alert(error.message);
+  if (S.editFoodId == id) S.editFoodId = null;
   load();
 }
 
 export async function saveManualFood() {
   const title = $('#fTit').value.trim(), kcal = +$('#fKc').value;
   if (!title || !Number.isFinite(kcal) || kcal < 0) return alert('Bitte Name und kcal angeben.');
-  const ok = await addFood({ title, kcal, protein_g: +$('#fPr').value || 0, carbs_g: +$('#fCa').value || 0, fat_g: +$('#fFa').value || 0, source: 'manual' }, $('#fFav').checked);
+  const day = clampDay($('#fDay')?.value), time = $('#fTime')?.value || nowTime();
+  const ok = await addFood({ title, kcal, protein_g: +$('#fPr').value || 0, carbs_g: +$('#fCa').value || 0, fat_g: +$('#fFa').value || 0, source: 'manual', day, time }, $('#fFav').checked);
   if (ok) load();
 }
 
@@ -204,7 +366,8 @@ export function clearAiDraft() {
 
 export async function saveAiFood() {
   const title = $('#dTit').value.trim() || 'Geschätzte Mahlzeit', kcal = +$('#dKc').value || 0;
-  const ok = await addFood({ title, kcal, protein_g: +$('#dPr').value || 0, carbs_g: +$('#dCa').value || 0, fat_g: +$('#dFa').value || 0, source: 'ai' }, $('#dFav').checked);
+  const day = clampDay($('#dDay')?.value), time = $('#dTime')?.value || nowTime();
+  const ok = await addFood({ title, kcal, protein_g: +$('#dPr').value || 0, carbs_g: +$('#dCa').value || 0, fat_g: +$('#dFa').value || 0, source: 'ai', day, time }, $('#dFav').checked);
   if (ok) { S.aiDraft = null; S.aiImg = null; load(); }
 }
 
@@ -315,5 +478,6 @@ export async function saveNutSet() {
 
 Object.assign(window, {
   addFav, delFav, makeFavFromEntry, delFood, saveManualFood, onMealFile,
-  runMealAi, clearAiDraft, saveAiFood, onGoalChg, saveWeight, delWeight, saveNutSet
+  runMealAi, clearAiDraft, saveAiFood, onGoalChg, saveWeight, delWeight, saveNutSet,
+  setFoodRange, onFoodSearch, tgFoodDay, startEditFood, cancelEditFood, saveEditFood
 });
