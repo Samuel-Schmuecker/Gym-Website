@@ -18,7 +18,13 @@ export const wd = d => new Date(d).toLocaleDateString('de-DE', { weekday: 'short
 export const ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
 export const G = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Unterarme', 'Beine', 'Rumpf'];
-export const ACT = { Ski: { Beine: 3, Rumpf: 1 }, Bouldern: { Rücken: 2, Bizeps: 2, Unterarme: 3, Schultern: 1 }, Laufen: { Beine: 2 }, Sonstiges: {} };
+export const ACT = {
+  Ski: { Beine: 3, Rumpf: 1 },
+  Skitouren: { Beine: 3, Rumpf: 1 },
+  Bouldern: { Rücken: 2, Bizeps: 2, Unterarme: 3, Schultern: 1 },
+  Laufen: { Beine: 2 },
+  Sonstiges: {}
+};
 export const DEF_NUT = { sex: 'm', age: 30, height_cm: 178, activity: 1.55, goal: 'halten', kcal_offset: 0, protein_g: 0, carbs_g: 0, fat_g: 0 };
 export const DEF = { goals: ['muskel', 'ober', 'bouldern'], goal_text: '', exp: 'anfaenger', style: 'muskel', days: 5, minutes: 60, boulder: 1, rest: 90, bdays: [], fdays: [], excl: [], notes: '', nutrition: DEF_NUT };
 export const GOALS = { muskel: 'Muskelaufbau am ganzen Körper', ober: 'Oberkörper betonen', bouldern: 'Stärker fürs Bouldern', kraft: 'Mehr Kraft' };

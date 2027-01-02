@@ -74,6 +74,7 @@ const PATTERN_BY_EX = {
 const ACT_PAT = {
   Bouldern: { zug: 2.5, rumpf_griff: 3 },
   Ski: { knie_quad: 3, huefte_ham: 1.5, rumpf_griff: 1 },
+  Skitouren: { knie_quad: 3, huefte_ham: 1.5, rumpf_griff: 1 },
   Laufen: { knie_quad: 1.5, huefte_ham: 1.5 },
   Sonstiges: {}
 };
@@ -149,6 +150,11 @@ function patternBar() {
 
 const o = (l, v) => l.map(x => `<option ${x == v ? 'selected' : ''}>${x}</option>`).join('');
 
+export function onActType(v) {
+  const w = $('#anWrap');
+  if (w) w.style.display = v == 'Sonstiges' ? 'block' : 'none';
+}
+
 export function heute() {
   const L = loadInfo(), sk = S.chk.soreness || {};
   const fresh = G.filter(g => L[g].stufe == 'frisch').length;
@@ -169,14 +175,23 @@ export function heute() {
  <label>Zeit (Min)<input id=tm type=number value=${S.set.minutes}></label></div>
  <details class=card><summary>Einsteiger-Guide: Muskelkater und RIR</summary><p><strong>Muskelkater:</strong> 0 = ok, normal trainieren. 1 = leicht, diese Gruppe höchstens 2 Sätze. 2–3 = diese Gruppe heute pausieren.</p><p><strong>RIR 2–3</strong> heißt: Beende jeden Satz so, dass du noch 2–3 saubere Wiederholungen im Tank hättest.</p><p>Stechender Schmerz oder Gelenkschmerz ist kein Muskelkater: dann pausieren.</p></details></div></div>
  <button onclick="ai()">Plan für heute vorschlagen</button><p id=msg class=n></p>
- <h2>Aktivität eintragen</h2><div class=card><label>Art<select id=at>${o(Object.keys(ACT))}</select></label>
+ <h2>Aktivität eintragen</h2><div class=card><label>Art<select id=at onchange="onActType(this.value)">${o(Object.keys(ACT))}</select></label>
+ <div id=anWrap style="display:none"><input id=an placeholder="Welche Aktivität? (Pflicht bei Sonstiges)"></div>
+ <label>Datum<input id=ad type=date value="${S.today}"></label>
  <label>Dauer (Min)<input id=am type=number placeholder="optional"></label><label>Anstrengung 1–10<input id=ai type=number min=1 max=10 value=6></label>
  <button class=g onclick="addAct()">Aktivität speichern</button></div>
- ${S.acts.filter(a => a.day >= S.d7).map(a => `<p class=n>${a.day.slice(8)}.${a.day.slice(5, 7)}. ${a.type}, Anstrengung ${a.intensity}</p>`).join('')}`;
+ ${S.acts.filter(a => a.day >= S.d7).map(a => `<p class=n>${a.day.slice(8)}.${a.day.slice(5, 7)}. ${esc(a.type)}${a.note ? ' (' + esc(a.note) + ')' : ''}${a.minutes ? ', ' + a.minutes + ' Min' : ''}, Anstrengung ${a.intensity}</p>`).join('')}`;
 }
 
 export async function addAct() {
-  await sb.from('activities').insert({ user_id: S.uid, day: S.today, type: $('#at').value, minutes: +$('#am').value || null, intensity: +$('#ai').value || 5 });
+  const type = $('#at').value;
+  const day = $('#ad')?.value || S.today;
+  const note = ($('#an')?.value || '').trim();
+  if (type == 'Sonstiges' && !note) return alert('Bitte bei „Sonstiges“ eine Bezeichnung eingeben.');
+  const row = { user_id: S.uid, day, type, minutes: +$('#am').value || null, intensity: +$('#ai').value || 5 };
+  if (type == 'Sonstiges' && note) row.note = note;
+  const { error } = await sb.from('activities').insert(row);
+  if (error) return alert(error.message);
   load();
 }
 
@@ -437,7 +452,7 @@ export function tage() {
   const days = Object.keys(D).sort().reverse();
   return days.length ? days.map(d => {
     const { ex, acts } = D[d], ids = Object.keys(ex), n = ids.reduce((a, i) => a + ex[i].length, 0), gr = [...new Set(ids.map(mus).filter(Boolean))].join(', ');
-    return `<div class=card><b>${wd(d)}</b> <small>${n ? n + ' Sätze, ' + gr : ''}</small>` + ids.map(i => `<p><strong>${S.ex.find(e => e.id == i)?.name || i}</strong><br>${fmt(ex[i].sort((a, b) => a.set_no - b.set_no))}</p>`).join('') + acts.map(a => `<p class=n>${a.type}${a.minutes ? ', ' + a.minutes + ' Min' : ''}, Anstrengung ${a.intensity}</p>`).join('') + '</div>';
+    return `<div class=card><b>${wd(d)}</b> <small>${n ? n + ' Sätze, ' + gr : ''}</small>` + ids.map(i => `<p><strong>${S.ex.find(e => e.id == i)?.name || i}</strong><br>${fmt(ex[i].sort((a, b) => a.set_no - b.set_no))}</p>`).join('') + acts.map(a => `<p class=n>${esc(a.type)}${a.note ? ' (' + esc(a.note) + ')' : ''}${a.minutes ? ', ' + a.minutes + ' Min' : ''}, Anstrengung ${a.intensity}</p>`).join('') + '</div>';
   }).join('') : '<p class=n>Noch keine Trainings gespeichert.</p>';
 }
 
@@ -484,6 +499,6 @@ export function einst() {
 }
 
 Object.assign(window, {
-  addAct, ai, addEx, setN, adj, rm, val, startPlan, startFree, addLive,
+  onActType, addAct, ai, addEx, setN, adj, rm, val, startPlan, startFree, addLive,
   tick, rmLive, abort, clearPlan, finish, bodyUpd, bodyTap, skchg, tg, saveSet
 });
